@@ -71,7 +71,7 @@
 
 **免费吗？** MIT 开源，可免费自部署；第三方模型 API 可能收费。
 
-**支持哪些模型？** 内置 Seedance、Seedream、MiniMax、Wan 等，也能接第三方 API、本地大模型和 ComfyUI，详见[使用教程](https://qcn7xdsqgc4z.feishu.cn/docx/RXFqdgR2Xo0dXZxGfd0cZCGgnwf)。
+**支持哪些模型？** 内置 Seedance、Seedream、MiniMax、Wan 等，也能接第三方 API、本地大模型和 ComfyUI，详见[使用教程]
 
 **支持哪些系统？** Windows、macOS、Linux、Android，以及 Docker 和服务器部署。
 
@@ -229,7 +229,7 @@ sudo spctl --master-disable
 
 </details>
 
-更多操作说明请查看 [使用教程](https://qcn7xdsqgc4z.feishu.cn/docx/RXFqdgR2Xo0dXZxGfd0cZCGgnwf)。
+更多操作说明请查看 [使用教程]
 
 ---
 
