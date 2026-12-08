@@ -6,7 +6,7 @@
       </div>
       <div class="providerInfo">
         <div class="providerHeading">
-          <el-text class="providerName" tag="strong">Toonflow</el-text>
+          <el-text class="providerName" tag="strong">hjtv</el-text>
           <div class="providerBadges">
             <el-tag size="small" type="success" effect="dark">官方</el-tag>
           </div>
@@ -33,7 +33,7 @@
     v-model="catalogVisible"
     class="toonflowCatalogDialog"
     :class="{ catalogReady: !!toonflowAccountToken }"
-    title="Toonflow"
+    title="hjtv"
     :width="toonflowAccountToken ? 'min(1040px, calc(100vw - 32px))' : 'min(520px, calc(100vw - 32px))'"
     alignCenter
     appendToBody
@@ -42,12 +42,12 @@
       <div class="catalogHeading">
         <img class="catalogLogo" :src="logoUrl" alt="" />
         <div class="catalogTitle">
-          <h2 :id="titleId">Toonflow</h2>
+          <h2 :id="titleId">hjtv</h2>
           <span>{{ scope === "text" ? "文本模型" : "媒体模型" }}</span>
         </div>
       </div>
     </template>
-    <el-alert v-if="!toonflowAccountToken" title="请先在账号与余额中登录 Toonflow 账号" type="info" :closable="false" showIcon />
+    <el-alert v-if="!toonflowAccountToken" title="请先在账号与余额中登录 hjtv 账号" type="info" :closable="false" showIcon />
     <modelCatalog
       v-else-if="catalogVisible"
       class="dialogCatalog"
@@ -62,7 +62,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref } from "vue";
 import { IconCircleCheck, IconCreditCard, IconExternalLink, IconEye } from "@tabler/icons-vue";
-import logoUrl from "@toonflow/assets/logo.svg";
+import logoUrl from "@toonflow/assets/logoMark.png";
 import { toonflowAccountToken } from "@/stores/settings";
 
 const props = defineProps<{ scope: "text" | "media"; provider?: { models: unknown[]; loadError?: string } }>();
@@ -100,7 +100,7 @@ const providerLoaded = computed(() => !!toonflowAccountToken.value && !!props.pr
         height: 42px;
         object-fit: contain;
 
-        .dark & { filter: invert(1); }
+        .dark & { filter: brightness(1.35) contrast(1.05); }
       }
     }
 
@@ -245,7 +245,7 @@ const providerLoaded = computed(() => !!toonflowAccountToken.value && !!props.pr
       height: 40px;
       object-fit: contain;
 
-      .dark & { filter: invert(1); }
+      .dark & { filter: brightness(1.35) contrast(1.05); }
     }
 
     .catalogTitle {

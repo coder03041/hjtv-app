@@ -5,8 +5,11 @@
     <aside id="homeSidebar" class="homeSidebar" aria-label="首页侧栏">
       <div class="sidebarHeader">
         <div class="sidebarBrand">
-          <el-image class="sidebarLogo" :src="logoUrl" fit="contain" alt="Toonflow" />
-          <span class="brandName">Toonflow</span>
+          <div class="brandFull">
+            <img class="brandHorizontalLogo logoLight" :src="logoHorizontalUrl" alt="汇云智教" />
+            <img class="brandHorizontalLogo logoDark" :src="logoHorizontalWhiteUrl" alt="汇云智教" />
+          </div>
+          <el-image class="sidebarLogo" :src="logoUrl" fit="contain" alt="汇云智教" />
         </div>
         <button class="sidebarToggle" type="button" :aria-label="sidebarCollapsed ? '展开侧栏' : '收起侧栏'" :title="sidebarCollapsed ? '展开侧栏' : '收起侧栏'" :aria-expanded="!sidebarCollapsed" aria-controls="homeSidebar" @click="sidebarCollapsed = !sidebarCollapsed">
           <icon-layout-sidebar-left-expand v-if="sidebarCollapsed" :size="18" aria-hidden="true" />
@@ -67,7 +70,9 @@ import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox, type ScrollbarInstance } from "element-plus";
 import { IconHome, IconCompass, IconFolder } from "@tabler/icons-vue";
 import type { HomeAdvertisement, HomeAdvertisements } from "@toonflow/server/channel";
-import logoUrl from "@toonflow/assets/logo.svg";
+import logoUrl from "@toonflow/assets/logoMark.png";
+import logoHorizontalUrl from "@toonflow/assets/logoHorizontal.png";
+import logoHorizontalWhiteUrl from "@toonflow/assets/logoHorizontalWhite.png";
 import { useWorkspaceStore, type Project } from "@/stores/workspace";
 import { currentUser, publicWeb } from "@/stores/multiTenant";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
@@ -136,7 +141,7 @@ async function loadAdvertisements() {
     const previewSlides: { title: string; subtitle: string; color: string; actionType: HomeAdvertisement["actionType"]; actionTarget: string }[] = [
       { title: "探索创作灵感", subtitle: "从一个想法，开始你的下一个作品", color: "#273442", actionType: preview === "web" ? "web" : "path", actionTarget: preview === "web" ? "https://github.com/HBAI-Ltd/Toonflow-app" : "/home?section=explore" },
       { title: "搭建你的工作流", subtitle: "前往插件市场，发现更多创作工具", color: "#2c303b", actionType: "settings", actionTarget: "pluginMarket" },
-      { title: "一起创造更多", subtitle: "在 GitHub 了解 Toonflow 的新进展", color: "#243734", actionType: "web", actionTarget: "https://github.com/HBAI-Ltd/Toonflow-app" },
+      { title: "一起创造更多", subtitle: "在 GitHub 了解 hjtv 的新进展", color: "#243734", actionType: "web", actionTarget: "https://github.com/HBAI-Ltd/Toonflow-app" },
     ];
     const sidebar = previewSlides.map((slide, index): HomeAdvertisement => ({
       title: slide.title,
@@ -152,7 +157,7 @@ async function loadAdvertisements() {
         <circle cx="330" cy="237" r="12" fill="#fff" opacity=".85"/>
         <path d="m495 146 25 14-25 14z" fill="#fff"/>
         <g fill="#fff" font-family="Arial, Microsoft YaHei, sans-serif">
-          <text x="40" y="58" font-size="17" letter-spacing="3" opacity=".7">TOONFLOW · PREVIEW</text>
+          <text x="40" y="58" font-size="17" letter-spacing="3" opacity=".7">HJTV · PREVIEW</text>
           <text x="40" y="136" font-size="38" font-weight="bold">${slide.title}</text>
           <text x="40" y="177" font-size="19" opacity=".7">${slide.subtitle}</text>
           <text x="40" y="303" font-size="16" opacity=".6">侧栏轮播预览 · ${index + 1} / 3</text>
@@ -333,7 +338,8 @@ async function createProject(request?: NonNullable<typeof workspaceStore.pending
         .sidebarBrand {
           gap: 0;
 
-          .brandName { max-width: 0; opacity: 0; }
+          .brandFull { max-width: 0; padding-inline: 0; opacity: 0; }
+          .sidebarLogo { width: 30px; opacity: 1; }
         }
 
         .sidebarToggle { inset-inline-start: 9px; opacity: 0; }
@@ -382,42 +388,54 @@ async function createProject(request?: NonNullable<typeof workspaceStore.pending
       display: flex;
       align-items: center;
       flex-shrink: 0;
-      height: 30px;
+      height: 38px;
       gap: 8px;
-      margin-bottom: 24px;
+      margin-bottom: 20px;
       padding: 0 8px;
 
       .sidebarBrand {
         display: flex;
         align-items: center;
         min-width: 0;
-        gap: 9px;
         overflow: hidden;
-        transition: gap var(--sidebarMotion) ease;
+
+        .brandFull {
+          display: inline-flex;
+          align-items: center;
+          flex-shrink: 0;
+          max-width: 156px;
+          height: 38px;
+          overflow: hidden;
+          transition: max-width var(--sidebarMotion) ease, opacity var(--sidebarFade) ease;
+
+          .brandHorizontalLogo {
+            display: block;
+            height: 36px;
+            width: auto;
+            max-width: 152px;
+            object-fit: contain;
+
+            &.logoDark { display: none; }
+            .dark &.logoLight { display: none; }
+            .dark &.logoDark { display: block; }
+          }
+        }
 
         .sidebarLogo {
           flex-shrink: 0;
-          width: 30px;
+          width: 0;
           height: 30px;
-          transition: opacity var(--sidebarFade) ease;
-
-          .dark & { filter: invert(1); }
-        }
-
-        .brandName {
-          max-width: 150px;
+          opacity: 0;
           overflow: hidden;
-          font-size: 20px;
-          font-weight: 600;
-          letter-spacing: -0.5px;
-          white-space: nowrap;
-          transition: max-width var(--sidebarMotion) ease, opacity var(--sidebarFade) ease;
+          transition: width var(--sidebarMotion) ease, opacity var(--sidebarFade) ease;
+
+          .dark & { filter: brightness(1.35) contrast(1.05); }
         }
       }
 
       .sidebarToggle {
         position: absolute;
-        top: 1px;
+        top: 5px;
         inset-inline-start: calc(100% - 32px);
         display: grid;
         flex-shrink: 0;
@@ -534,7 +552,8 @@ async function createProject(request?: NonNullable<typeof workspaceStore.pending
         .sidebarBrand {
           gap: 0;
 
-          .brandName { max-width: 0; opacity: 0; }
+          .brandFull { max-width: 0; padding-inline: 0; opacity: 0; }
+          .sidebarLogo { width: 30px; opacity: 1; }
         }
 
         .sidebarToggle { display: none; }

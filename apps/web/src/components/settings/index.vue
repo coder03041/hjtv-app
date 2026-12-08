@@ -23,7 +23,7 @@
         <div class="panelContent">
           <keep-alive include="personalization">
             <userAccount v-if="publicWeb && activePanel.id === 'account'" :request="http" :userName="currentUser?.userName ?? ''" :role="currentUser?.role" @loggedOut="loggedOut">
-              <template #actions><providerCostSettings providerId="multiTenant" providerLabel="Toonflow" /></template>
+              <template #actions><providerCostSettings providerId="multiTenant" providerLabel="hjtv" /></template>
             </userAccount>
             <component
               v-else

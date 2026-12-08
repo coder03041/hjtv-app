@@ -2,9 +2,9 @@
   <div class="accountPanel">
     <div v-if="account" class="overview" :aria-busy="overviewLoading">
       <section class="profileCard" aria-label="当前账户">
-        <div class="profileIcon"><img :src="logoUrl" alt="Toonflow" /></div>
+        <div class="profileIcon"><img :src="logoUrl" alt="hjtv" /></div>
         <div class="profileInfo">
-          <h3>{{ account.nickname || "Toonflow 账号" }}</h3>
+          <h3>{{ account.nickname || "hjtv 账号" }}</h3>
           <p v-if="account.contact">{{ account.contact }}</p>
         </div>
         <div class="profileActions">
@@ -95,10 +95,10 @@
     <section v-else class="authSection" aria-label="登录与注册">
       <div class="authContent">
         <header class="authHeader">
-          <div class="authLogo"><img :src="logoUrl" alt="Toonflow" /></div>
+          <div class="authLogo"><img :src="logoUrl" alt="hjtv" /></div>
           <div class="authInfo">
-            <h3>Toonflow</h3>
-            <p>登录后直接使用 Toonflow</p>
+            <h3>hjtv</h3>
+            <p>登录后直接使用 hjtv</p>
           </div>
           <el-segmented v-model="authTab" class="authTabs" :options="authOptions" :disabled="submitting" block aria-label="登录或注册" />
         </header>
@@ -155,7 +155,7 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { translate } from "@toonflow/i18n/vue";
 import { IconChartBar, IconCreditCard, IconExternalLink, IconGift, IconLogout, IconRefresh, IconWallet } from "@tabler/icons-vue";
-import logoUrl from "@toonflow/assets/logo.svg";
+import logoUrl from "@toonflow/assets/logoMark.png";
 import type { Captcha, Login, PreviewData, UsageStatistics } from "@toonflow/server/channel";
 import http from "@/lib/http";
 import { refreshToonflowProvider, saveSettings, settings, toonflowProviderError, toonflowProviderLoading } from "@/stores/settings";
@@ -469,7 +469,7 @@ onBeforeUnmount(() => {
           height: 34px;
           object-fit: contain;
 
-          .dark & { filter: invert(1); }
+          .dark & { filter: brightness(1.35) contrast(1.05); }
         }
       }
 
@@ -600,7 +600,7 @@ onBeforeUnmount(() => {
             height: 32px;
             object-fit: contain;
 
-            .dark & { filter: invert(1); }
+            .dark & { filter: brightness(1.35) contrast(1.05); }
           }
         }
 

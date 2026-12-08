@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { t, translateMessage } from "@/lib/i18n";
+import { homeAdvertisementsConfig } from "./homeAdvertisements";
 import type {
   AuthenticatedOptions, Captcha, Channel, CreateSubAccountParams, ExploreDetail, ExplorePage, ExploreParams, ExploreProcess, ExploreProject,
   ExploreSubmission, ExploreUploadSignature, ExploreUploadSignatureParams, ForgotPasswordParams, HomeAdvertisement, HomeAdvertisements, Login, LoginParams, ModelData, ModelDataParams, Plugin, PluginExistence, PluginIdentity, PluginsParams, PluginType, PluginUploadSignature, PluginUploadSignatureParams, PointsConsumption,
@@ -143,7 +144,7 @@ function parseModelJson<T>(value: string, schema: z.ZodType<T>): T {
 }
 
 function authenticated(options: AuthenticatedOptions) {
-  if (typeof options?.token !== "string" || !options.token.trim()) fail("请先在账号与余额中登录 Toonflow 账号", 401);
+  if (typeof options?.token !== "string" || !options.token.trim()) fail("请先在账号与余额中登录 hjtv 账号", 401);
   return { token: options.token.trim(), signal: options.signal };
 }
 
@@ -178,10 +179,14 @@ function validateExploreProject(project: ExploreProject) {
     || (project.author.avatarUrl !== undefined && !isExploreUrl(project.author.avatarUrl, true))) fail("探索项目响应格式不正确", 502);
 }
 
+function isLocalAssetPath(value: unknown): value is string {
+  return typeof value === "string" && /^\/(?!\/)[^\\\x00-\x1f\x7f]*$/.test(value);
+}
+
 const advertisementSettingsPanels = ["account", "general", "languageModel", "mediaModel", "pluginMarket", "mcp", "deviceLink", "personalization", "developer", "multiTenant", "about"];
 const advertisementColor = z.string().regex(/^(?:|#[\da-f]{3}|#[\da-f]{6}|#[\da-f]{8})$/i);
 const homeAdvertisement = z.object({
-  title: z.string().trim().min(1).max(120), content: z.string().max(500), imageUrl: z.string().refine(value => isExploreUrl(value, true)), buttonText: z.string().max(40),
+  title: z.string().trim().min(1).max(120), content: z.string().max(500), imageUrl: z.string().refine(value => isExploreUrl(value, true) || isLocalAssetPath(value)), buttonText: z.string().max(40),
   actionType: z.enum(["web", "path", "settings"]), actionTarget: z.string().min(1).max(2048), endsAt: taskTimestamp.refine(value => value > 0).nullable(), updatedAt: taskTimestamp,
   appearance: z.object({
     mode: z.enum(["text", "image"]), backgroundColor: advertisementColor, backgroundEndColor: advertisementColor.optional(), textColor: advertisementColor,
@@ -189,7 +194,7 @@ const homeAdvertisement = z.object({
   }).strict().optional(),
 }).refine(advertisement => {
   if (advertisement.actionType === "web") return isExploreUrl(advertisement.actionTarget);
-  if (advertisement.actionType === "path") return /^\/(?!\/)[^\\\x00-\x1f\x7f]*$/.test(advertisement.actionTarget);
+  if (advertisement.actionType === "path") return isLocalAssetPath(advertisement.actionTarget);
   return advertisementSettingsPanels.includes(advertisement.actionTarget);
 });
 
@@ -217,14 +222,14 @@ export class Toonflow implements Channel {
       body = await response.json() as typeof body;
     } catch {
       if (params.signal?.aborted) fail("请求已取消", 499);
-      if (timeout.aborted) fail("Toonflow 请求超时，请重试", 504);
-      if (response && !response.ok) fail(t`Toonflow 请求失败（HTTP ${response.status}）`, response.status >= 400 && response.status <= 599 ? response.status : 502);
-      fail(response ? "Toonflow 响应格式不正确" : "Toonflow 请求失败，请检查网络连接", 502);
+      if (timeout.aborted) fail("hjtv 请求超时，请重试", 504);
+      if (response && !response.ok) fail(t`hjtv 请求失败（HTTP ${response.status}）`, response.status >= 400 && response.status <= 599 ? response.status : 502);
+      fail(response ? "hjtv 响应格式不正确" : "hjtv 请求失败，请检查网络连接", 502);
     }
     if (params.signal?.aborted) fail("请求已取消", 499);
     if (!response.ok || body?.code !== 200) {
       const status = !response.ok ? response.status : body?.code;
-      let message = typeof body?.message === "string" && body.message.trim() ? body.message : "Toonflow 请求失败";
+      let message = typeof body?.message === "string" && body.message.trim() ? body.message : "hjtv 请求失败";
       const input = params.data as Record<string, unknown> | null | undefined;
       const verify = input?.verify as Record<string, unknown> | null | undefined;
       for (const secret of [...(params.sensitiveValues ?? []), params.token, input?.key, input?.code, input?.password, input?.newPassword, input?.confirmPassword, input?.captcha,
@@ -861,11 +866,9 @@ export class Toonflow implements Channel {
     return data;
   }
 
-  async getAdvertisements(options?: RequestOptions): Promise<HomeAdvertisements> {
-    const data = await this.request<{ banner: unknown; banners?: unknown; bannerMode?: unknown; bannerInterval?: unknown; sidebar: unknown }>({
-      method: "POST", path: "/web/toonflow/home/getAdvertisements", signal: options?.signal,
-    });
-    if (!data || typeof data !== "object" || Array.isArray(data)) fail("首页广告响应格式不正确", 502);
+  async getAdvertisements(_options?: RequestOptions): Promise<HomeAdvertisements> {
+    // ACT: 使用本地自定义广告配置，避免拉取上游远端广告。
+    const data = homeAdvertisementsConfig;
     const now = Date.now();
     function parseAdvertisement(value: unknown, requireImage = false): HomeAdvertisement | null {
       const parsed = homeAdvertisement.safeParse(value);
@@ -875,8 +878,6 @@ export class Toonflow implements Channel {
       if ((requireImage || advertisement.appearance?.mode === "image") && !advertisement.imageUrl) return null;
       return advertisement;
     }
-    // ACT: 新接口的空数组表示明确清空；只有旧接口缺少 banners 时才回退单条。
-    if (data.banners !== undefined && !Array.isArray(data.banners)) fail("顶部横幅响应格式不正确", 502);
     const banners = (Array.isArray(data.banners) ? data.banners : [data.banner])
       .slice(0, 10).map(item => parseAdvertisement(item)).filter((item): item is HomeAdvertisement => item !== null);
     const sidebar = Array.isArray(data.sidebar) ? data.sidebar : [data.sidebar];

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="376" height="208" viewBox="0 0 376 208" role="img" aria-label="汇境文化 充值最高送 30%">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#132c63" />
+      <stop offset="55%" stop-color="#1e4ba3" />
+      <stop offset="100%" stop-color="#2c3e7a" />
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#409eff" />
+      <stop offset="100%" stop-color="#f36d78" />
+    </linearGradient>
+    <linearGradient id="btn" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f36d78" />
+      <stop offset="100%" stop-color="#ff8a65" />
+    </linearGradient>
+  </defs>
+  <rect width="376" height="208" rx="12" fill="url(#bg)" />
+  <circle cx="332" cy="36" r="76" fill="#409eff" opacity="0.18" />
+  <circle cx="48" cy="184" r="64" fill="#f36d78" opacity="0.16" />
+  <rect x="2" y="2" width="372" height="204" rx="10" fill="none" stroke="url(#accent)" stroke-width="2" opacity="0.7" />
+
+  <rect x="24" y="22" width="142" height="30" rx="15" fill="#ffffff" fill-opacity="0.14" />
+  <text x="95" y="42" text-anchor="middle" fill="#ffffff" font-family="'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="14" font-weight="600">汇境文化 · 双十二特惠</text>
+
+  <text x="24" y="92" fill="#ffffff" font-family="'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="24" font-weight="700">充值加赠最高送</text>
+
+  <text x="24" y="166" fill="#ff7676" font-family="Arial, 'PingFang SC', sans-serif" font-size="62" font-weight="800">30</text>
+  <text x="98" y="164" fill="#ff9e9e" font-family="Arial, 'PingFang SC', sans-serif" font-size="30" font-weight="700">%</text>
+
+  <rect x="220" y="132" width="132" height="44" rx="8" fill="url(#btn)" />
+  <text x="286" y="160" text-anchor="middle" fill="#ffffff" font-family="'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="17" font-weight="700">立即参与 ↗</text>
+</svg>
