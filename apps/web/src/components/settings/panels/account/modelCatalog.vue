@@ -97,7 +97,17 @@ import DOMPurify from "dompurify";
 import type { ModelData, ModelPriceStep, ModelType } from "@toonflow/server/channel";
 import http from "@/lib/http";
 
-const props = withDefaults(defineProps<{ visible: boolean; token: string; scope?: "all" | "text" | "media" }>(), { scope: "all" });
+type LocalCatalogModel = {
+  id: string;
+  label?: string;
+  type?: ModelType;
+  think?: boolean;
+  mode?: unknown[];
+  imageSizes?: string[];
+  durationResolutionMap?: Array<{ resolution?: string[] }>;
+};
+
+const props = withDefaults(defineProps<{ visible: boolean; token: string; scope?: "all" | "text" | "media"; localModels?: LocalCatalogModel[] }>(), { scope: "all", localModels: () => [] });
 const loading = defineModel<boolean>("loading", { default: false });
 const chosenType = ref<ModelType | "all">("all");
 const selectedType = computed({
@@ -109,6 +119,7 @@ const models = ref<ModelData[]>([]);
 const errorMessage = ref("");
 const selectedModel = ref<ModelData>();
 const detailsVisible = ref(false);
+const usingLocalCatalog = ref(false);
 const typeLabels: Record<ModelType, string> = { text: "文本", image: "图片", video: "视频", audio: "音频" };
 const typeOptions = computed(() => [{ label: translate("全部"), value: "all" }, ...Object.entries(typeLabels)
   .filter(([value]) => props.scope !== "media" || value !== "text").map(([value, label]) => ({ value, label }))]);
@@ -116,7 +127,9 @@ const billingLabels: Record<number, string> = { 0: "按 Token 计费", 1: "按�
 const numberFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 8 });
 const filteredModels = computed(() => {
   const keyword = search.value.trim().toLocaleLowerCase();
-  return models.value.filter(model => (props.scope === "all" || (props.scope === "text" ? model.type === "text" : model.type !== "text"))
+  return models.value.filter(model =>
+    (props.scope === "all" || (props.scope === "text" ? model.type === "text" : model.type !== "text"))
+    && (selectedType.value === "all" || model.type === selectedType.value)
     && model.name.toLocaleLowerCase().includes(keyword));
 });
 const ruleDescription = computed(() => DOMPurify.sanitize((selectedModel.value?.billing.ruleDescription ?? "").replace(/\\n/g, "\n"), {
@@ -157,15 +170,70 @@ function openDetails(model: ModelData) {
   detailsVisible.value = true;
 }
 
-async function refresh() {
+function buildLocalCatalog(localItems: LocalCatalogModel[], scope: "all" | "text" | "media"): ModelData[] {
+  const modeNames: Record<string, string> = {
+    text: "文生内容",
+    singleImage: "图生图",
+    multiReference: "多图参考",
+    startFrameOptional: "首帧参考",
+    endFrameOptional: "尾帧参考",
+    startEndRequired: "首尾帧",
+  };
+  return localItems.map((item, index) => {
+    const modelType: ModelType = item.type && ["text", "image", "video", "audio"].includes(item.type)
+      ? item.type
+      : (scope === "text" ? "text" : "image");
+    const rawModes = Array.isArray(item.mode) ? item.mode.flat().filter((value): value is string => typeof value === "string") : [];
+    const abilities = [
+      ...new Set(rawModes.map(mode => mode === "text" ? (modelType === "video" ? "文生视频" : "文生图") : (modeNames[mode] ?? mode))),
+      ...(item.think ? ["深度思考"] : []),
+    ];
+    const resolutions = Array.isArray(item.durationResolutionMap)
+      ? item.durationResolutionMap.flatMap(row => Array.isArray(row?.resolution) ? row.resolution : [])
+      : [];
+    const qualities = [...new Set([...(item.imageSizes ?? []), ...resolutions])];
+    const displayName = item.label?.trim() || item.id;
+    return {
+      id: index + 1,
+      name: displayName,
+      type: modelType,
+      abilities,
+      qualities,
+      available: true,
+      description: displayName === item.id ? "" : `模型标识：${item.id}`,
+      currency: "cny",
+      priceUnit: "",
+      billing: {
+        type: 4,
+        ruleDescription: "当前展示为本地已配置模型目录；如需查看实时计费规则，请接入私有化后端模型目录接口。",
+      },
+    };
+  });
+}
+
+function applyLocalCatalog() {
+  if (!props.localModels?.length) return false;
+  usingLocalCatalog.value = true;
+  errorMessage.value = "";
+  models.value = buildLocalCatalog(props.localModels, props.scope);
+  return true;
+}
+
+async function refresh(forceRemote = false) {
   activeRequest?.abort();
   loading.value = false;
   errorMessage.value = "";
   models.value = [];
   detailsVisible.value = false;
   selectedModel.value = undefined;
+  if (!forceRemote && usingLocalCatalog.value && applyLocalCatalog()) return;
+  usingLocalCatalog.value = false;
   const token = props.token;
-  if (!props.visible || !token) return;
+  if (!props.visible) return;
+  if (!token) {
+    applyLocalCatalog();
+    return;
+  }
   const request = new AbortController();
   activeRequest = request;
   loading.value = true;
@@ -177,14 +245,26 @@ async function refresh() {
     });
     if (!request.signal.aborted && props.token === token) models.value = result;
   } catch (error) {
-    if (!request.signal.aborted) errorMessage.value = error instanceof Error && "status" in error && error.status === 401
-      ? "账号登录已失效，请重新登录" : error instanceof Error ? error.message : "获取模型列表失败";
+    if (request.signal.aborted) return;
+    if (error instanceof Error && "status" in error && error.status === 401) {
+      if (!applyLocalCatalog()) errorMessage.value = "账号登录已失效，请重新登录";
+      return;
+    }
+    if (!applyLocalCatalog()) {
+      errorMessage.value = error instanceof Error ? error.message : "获取模型列表失败";
+    }
   } finally {
     if (activeRequest === request) loading.value = false;
   }
 }
 
-watch([() => props.visible, () => props.token, () => props.scope, selectedType], refresh, { immediate: true });
+watch([() => props.visible, () => props.token, () => props.scope], () => {
+  usingLocalCatalog.value = false;
+  void refresh(true);
+}, { immediate: true });
+watch(selectedType, () => {
+  if (!usingLocalCatalog.value) void refresh(false);
+});
 onBeforeUnmount(() => {
   activeRequest?.abort();
   loading.value = false;

@@ -1,4 +1,5 @@
 import u from "@/utils";
+import { getSettingsRevision } from "@/utils/conf";
 import { Router } from "express";
 import { success } from "@/lib/responseFormat";
 
@@ -19,5 +20,6 @@ export default router.get("/", async (req, res) => {
   }
   const removedLegacySettings = u.removeLegacySettings(settings);
   if (u.cleanNodeMenuSettings(settings) || removedLegacySettings) u.conf.set("settings", settings);
+  res.set("X-Toonflow-Settings-Revision", String(getSettingsRevision()));
   res.json(success({ ...settings, multiTenantEnabled: u.multiTenant.isEnabled() }));
 });

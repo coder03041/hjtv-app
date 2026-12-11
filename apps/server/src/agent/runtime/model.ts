@@ -54,6 +54,12 @@ export async function createAgentModel(providerId: string, modelId: string, thin
         return { auth: { headers: provider.headers }, source: "configured provider" };
       } } },
     });
+  } else if (!provider.apiKey.trim()) {
+    const isLocalHost = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(baseUrl);
+    if (!isLocalHost) {
+      throw Object.assign(new Error(t`供应商 ${providerId} 尚未填写 API Key，请前往「设置 → 文本模型」点击编辑并保存密钥`), { status: 400 });
+    }
+    await runtime.setRuntimeApiKey(providerId, "local-no-key");
   } else await runtime.setRuntimeApiKey(providerId, provider.apiKey);
   const runtimeModel = runtime.getModel(providerId, model.id);
   if (!runtimeModel) throw Object.assign(new Error("模型运行时初始化失败"), { status: 503 });

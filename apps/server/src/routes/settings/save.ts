@@ -1,4 +1,5 @@
 import u from "@/utils";
+import { getSettingsRevision, setStandaloneSettings } from "@/utils/conf";
 import { Router } from "express";
 import { z } from "zod";
 import { validateFields } from "@/lib/middleware";
@@ -35,16 +36,19 @@ export default router.put("/", validateFields({ expectedRevision: z.number().int
     res.set("X-Toonflow-Settings-Revision", String(saved.revision));
     return res.json(success({ multiTenantEnabled: true, aiModels: await u.ai.listAiModels() }, "设置已保存"));
   }
-  // ACT: 串行保存完整快照，避免较早的请求覆盖较晚的配置。
+  // ACT: 串行保存完整快照，避免较早的请求或未刷新的旧标签页覆盖较晚的配置。
   const saving = saveQueue.then(async () => {
+    if (req.body.expectedRevision !== getSettingsRevision()) {
+      throw Object.assign(new Error("设置已更新，请重新读取后保存"), { status: 409 });
+    }
     if (res.locals.multiTenantWeb === true && user?.role === "admin") {
       const previousSettings = u.conf.get("settings", {});
       const creationSettings = { ...previousSettings };
       for (const field of Object.keys(u.multiTenant.userSettings(previousSettings, true))) delete creationSettings[field];
       Object.assign(creationSettings, u.multiTenant.userSettings(settings, true));
       u.cleanNodeMenuSettings(creationSettings);
-      u.conf.set("settings", creationSettings);
-      return { aiModels: await u.ai.listAiModels(), nodeMenu: u.conf.get("settings.general.nodeMenu") ?? null, multiTenantEnabled: u.multiTenant.isEnabled() };
+      const revision = setStandaloneSettings(creationSettings);
+      return { revision, payload: { aiModels: await u.ai.listAiModels(), nodeMenu: u.conf.get("settings.general.nodeMenu") ?? null, multiTenantEnabled: u.multiTenant.isEnabled() } };
     }
     u.removeLegacySettings(settings);
     u.cleanNodeMenuSettings(settings);
@@ -54,11 +58,18 @@ export default router.put("/", validateFields({ expectedRevision: z.number().int
     if (!nextAccount?.token || nextAccount.token !== previousAccount?.token) settings.toonflowProvider = null;
     // 开关只由超管接口修改；保存时读取最新值，避免其他页面的旧快照覆盖。
     settings.multiTenantEnabled = u.multiTenant.isEnabled();
-    u.conf.set("settings", settings);
+    const revision = setStandaloneSettings(settings);
     await u.mcpRuntime.reloadMcpRuntime();
-    return { customProviders: settings.customProviders ?? [], mediaProviderConfigs: settings.mediaProviderConfigs ?? {}, toonflowProvider: settings.toonflowProvider ?? null,
-      aiModels: await u.ai.listAiModels(), nodeMenu: u.conf.get("settings.general.nodeMenu") ?? null, multiTenantEnabled: u.multiTenant.isEnabled() };
+    return {
+      revision,
+      payload: {
+        customProviders: settings.customProviders ?? [], mediaProviderConfigs: settings.mediaProviderConfigs ?? {}, toonflowProvider: settings.toonflowProvider ?? null,
+        aiModels: await u.ai.listAiModels(), nodeMenu: u.conf.get("settings.general.nodeMenu") ?? null, multiTenantEnabled: u.multiTenant.isEnabled(),
+      },
+    };
   });
   saveQueue = saving.then(() => {}, () => {});
-  res.json(success(await saving, "设置已保存"));
+  const saved = await saving;
+  res.set("X-Toonflow-Settings-Revision", String(saved.revision));
+  res.json(success(saved.payload, "设置已保存"));
 });

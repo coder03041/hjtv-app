@@ -170,6 +170,7 @@ let agentOpening: AbortController | undefined;
 const formError = ref("");
 const formApi = shallowRef<Api>();
 const addedProvider = shallowRef<MediaProvider>();
+const autoSwitchedToCustom = ref(false);
 const navigationDisabled = computed(() => saving.value || openingAgent.value || agentVisible.value || !!addedProvider.value);
 const formOptions = computed<Options>(() => ({ form: { labelPosition: "top", disabled: saving.value }, submitBtn: false, resetBtn: false }));
 const providerRules = computed(() => copyProviderRules(activeProvider.value));
@@ -185,6 +186,12 @@ watch([mode, activeTab, selectedProvider], () => {
   addedProvider.value = undefined;
 });
 watch([mode, activeProvider], () => { formApi.value = undefined; }, { flush: "sync" });
+watch([visible, listError, listLoading, () => vendors.value.length], ([isVisible, error, loading, count]) => {
+  if (!isVisible || provider || mode.value !== "builtin" || loading || count > 0 || !error || autoSwitchedToCustom.value) return;
+  // ACT: 远端内置媒体供应商列表不可用时自动切至自定义导入，避免打开弹窗即停留在 502 错误页。
+  autoSwitchedToCustom.value = true;
+  mode.value = "custom";
+});
 
 watch(visible, value => {
   sourceLoading?.abort();
@@ -194,6 +201,7 @@ watch(visible, value => {
   agentOpening = undefined;
   openingAgent.value = false;
   if (!value) { agentVisible.value = false; return; }
+  autoSwitchedToCustom.value = false;
   mode.value = provider ? "custom" : "builtin";
   activeTab.value = provider ? "code" : "file";
   promptExpanded.value = false;

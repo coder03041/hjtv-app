@@ -1,7 +1,7 @@
 <template>
   <div class="providerList">
     <div class="itemList">
-      <toonflowProviderCard scope="media" :provider="providers.find(item => item.id === 'toonflow')">
+      <toonflowProviderCard v-if="toonflowAccountToken" scope="media" :provider="providers.find(item => item.id === 'toonflow')">
         <template #actions><providerCostSettings providerId="toonflow" providerLabel="hjtv" /></template>
       </toonflowProviderCard>
       <el-card v-for="item in visibleProviders" :key="item.fileName" class="providerItem" shadow="never">
@@ -53,7 +53,7 @@ import { computed, defineAsyncComponent, onMounted, onBeforeUnmount, ref, shallo
 import { ElMessage } from "element-plus";
 import { IconPlus, IconEdit, IconTrash, IconDownload, IconCode, IconArrowUp } from "@tabler/icons-vue";
 import type { MediaProvider } from "@toonflow/provider-web/types";
-import { saveSettings } from "@/stores/settings";
+import { saveSettings, toonflowAccountToken } from "@/stores/settings";
 import { invalidateNodeModels } from "@toonflow/nodes-scaffold/nodeAi";
 import { getBuiltinSource, useBuiltinUpgrades } from "@/lib/builtinProviders";
 import { withTerminalConfirm } from "@/lib/pluginInstallConfirmation";

@@ -1,7 +1,7 @@
 <template>
   <div class="modelLoginGuide">
-    <span>登录 hjtv 后即可使用官方模型，无需手动配置 API Key。</span>
-    <el-button type="primary" size="small" @click.stop="openLogin">前往登录</el-button>
+    <span>暂无可用模型，请先在设置中配置模型供应商。</span>
+    <el-button type="primary" size="small" @click.stop="openLogin">前往配置</el-button>
   </div>
 </template>
 
@@ -13,7 +13,7 @@ const openSettingsPanel = inject<(id: string) => void>("openSettingsPanel");
 
 function openLogin() {
   emit("login");
-  openSettingsPanel?.("account");
+  openSettingsPanel?.("languageModel");
 }
 </script>
 

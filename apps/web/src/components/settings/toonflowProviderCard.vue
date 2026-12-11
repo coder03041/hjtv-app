@@ -17,7 +17,7 @@
             <span>已加载</span>
           </span>
           <el-text v-if="provider" class="modelCount" size="small">{{ provider.models.length }} 个模型</el-text>
-          <el-link class="websiteLink" href="https://api.toonflow.net/" target="_blank" rel="noopener noreferrer" type="primary">
+          <el-link class="websiteLink" href="https://api.huiyun-ai.cn/" target="_blank" rel="noopener noreferrer" type="primary">
             跳转至网页查看<icon-external-link :size="12" aria-hidden="true" />
           </el-link>
         </div>
@@ -32,9 +32,9 @@
   <el-dialog
     v-model="catalogVisible"
     class="toonflowCatalogDialog"
-    :class="{ catalogReady: !!toonflowAccountToken }"
+    :class="{ catalogReady: hasCatalogData }"
     title="hjtv"
-    :width="toonflowAccountToken ? 'min(1040px, calc(100vw - 32px))' : 'min(520px, calc(100vw - 32px))'"
+    :width="hasCatalogData ? 'min(1040px, calc(100vw - 32px))' : 'min(520px, calc(100vw - 32px))'"
     alignCenter
     appendToBody
     destroyOnClose>
@@ -47,14 +47,15 @@
         </div>
       </div>
     </template>
-    <el-alert v-if="!toonflowAccountToken" title="请先在账号与余额中登录 hjtv 账号" type="info" :closable="false" showIcon />
+    <el-alert v-if="!hasCatalogData" title="请先在账号与余额中登录 hjtv 账号" type="info" :closable="false" showIcon />
     <modelCatalog
       v-else-if="catalogVisible"
       class="dialogCatalog"
       :class="{ textCatalog: scope === 'text' }"
       :visible="catalogVisible"
       :token="toonflowAccountToken"
-      :scope="scope" />
+      :scope="scope"
+      :localModels="(props.provider?.models as any[]) ?? []" />
   </el-dialog>
   <component :is="rechargeDialog" v-model="rechargeVisible" :token="toonflowAccountToken" />
 </template>
@@ -71,6 +72,7 @@ const rechargeDialog = defineAsyncComponent(() => import("./panels/account/recha
 const catalogVisible = ref(false);
 const rechargeVisible = ref(false);
 const providerLoaded = computed(() => !!toonflowAccountToken.value && !!props.provider && !props.provider.loadError);
+const hasCatalogData = computed(() => !!toonflowAccountToken.value || !!(props.provider?.models?.length));
 </script>
 
 <style lang="scss" scoped>

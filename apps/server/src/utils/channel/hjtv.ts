@@ -198,7 +198,19 @@ const homeAdvertisement = z.object({
   return advertisementSettingsPanels.includes(advertisement.actionTarget);
 });
 
-export class Toonflow implements Channel {
+const defaultApiBaseUrl = "https://api.huiyun-ai.cn";
+
+function getApiBaseUrl(): string {
+  const raw = (process.env.HJTV_API_BASE_URL?.trim() || defaultApiBaseUrl).replace(/\/+$/, "");
+  if (!URL.canParse(raw)) fail("渠道服务地址配置无效，请检查 HJTV_API_BASE_URL", 500);
+  const url = new URL(raw);
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+    fail("渠道服务地址配置无效，请检查 HJTV_API_BASE_URL", 500);
+  }
+  return raw;
+}
+
+export class Hjtv implements Channel {
   private async request<T>(params: {
     path: string; method: "GET" | "POST"; data?: unknown; token?: string; signal?: AbortSignal; timeout?: number; sensitiveValues?: string[]; cache?: "no-store";
   }): Promise<T> {
@@ -207,7 +219,7 @@ export class Toonflow implements Channel {
     let response: Response | undefined;
     let body: { code?: unknown; data?: unknown; message?: unknown } | null;
     try {
-      response = await fetch("https://api.toonflow.net" + params.path, {
+      response = await fetch(getApiBaseUrl() + params.path, {
         method: params.method,
         signal,
         redirect: "error",
@@ -853,7 +865,8 @@ export class Toonflow implements Channel {
     const contentTypes: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", mp4: "video/mp4", webm: "video/webm", zip: "application/zip" };
     const extension = params.fileName.split(".").at(-1)?.toLowerCase() ?? "";
     if (!data || !isExploreUrl(data.uploadUrl) || new URL(data.uploadUrl).protocol !== "https:"
-      || typeof data.fileKey !== "string" || !data.fileKey.startsWith(`toonflow/explore/${params.kind}/`) || data.fileKey.length > 512
+      || typeof data.fileKey !== "string" || !data.fileKey.trim() || data.fileKey.startsWith("/")
+      || data.fileKey.includes("..") || /[\\\x00-\x1f\x7f]/.test(data.fileKey) || data.fileKey.length > 512
       || !contentTypes[extension] || data.contentType !== contentTypes[extension]) fail("作品上传签名格式不正确", 502);
     return data;
   }

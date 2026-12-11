@@ -94,4 +94,30 @@ if (!config.get("mediaGenerationDisabledOnce", false)) {
   config.set("mediaGenerationDisabledOnce", true);
 }
 
+let settingsRevision = 1;
+let internalSettingsWrite = false;
+
+export function getSettingsRevision() {
+  return settingsRevision;
+}
+
+export function bumpSettingsRevision() {
+  settingsRevision = settingsRevision >= 2147483646 ? 1 : settingsRevision + 1;
+  return settingsRevision;
+}
+
+export function setStandaloneSettings(next: Record<string, unknown>) {
+  internalSettingsWrite = true;
+  try {
+    config.set("settings", next);
+  } finally {
+    internalSettingsWrite = false;
+  }
+  return bumpSettingsRevision();
+}
+
+config.onDidChange("settings", () => {
+  if (!internalSettingsWrite) bumpSettingsRevision();
+});
+
 export default config;

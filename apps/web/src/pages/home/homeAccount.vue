@@ -16,8 +16,8 @@
           <el-dropdown-item v-if="!publicWeb" class="accountMenuItem" :class="{ connected: deviceHubEnabled || mobileConnection.online === true }" command="deviceLink" :icon="deviceHubEnabled || mobileConnection.mode === 'remote' ? IconDeviceDesktop : IconQrcode">
             <span>{{ mobileConnectionLabel }}</span>
           </el-dropdown-item>
-          <el-dropdown-item v-if="loggedIn" class="accountMenuItem" :icon="IconLogout" command="logout" :disabled="loggingOut">退出登录</el-dropdown-item>
-          <el-dropdown-item v-else class="accountMenuItem" :icon="IconLogin" command="account">登录</el-dropdown-item>
+          <el-dropdown-item v-if="canLogout" class="accountMenuItem" :icon="IconLogout" command="logout" :disabled="loggingOut">退出登录</el-dropdown-item>
+          <el-dropdown-item v-else class="accountMenuItem" :icon="IconLogin" command="account">账号设置</el-dropdown-item>
         </el-dropdown-menu>
       </template>
     </el-dropdown>
@@ -44,9 +44,12 @@ import { deviceHubEnabled, mobileConnection, mobileConnectionLabel } from "@/lib
 
 defineProps<{ collapsed: boolean }>();
 const emit = defineEmits<{ openSettings: []; openAccount: []; openUpdate: []; openDeviceLink: [] }>();
-const loggedIn = computed(() => publicWeb.value ? !!currentUser.value : !!toonflowAccountToken.value);
-const accountName = computed(() => (publicWeb.value ? currentUser.value?.userName : (settings.value.toonflowAccount as Partial<Login> | null)?.info?.userName) || translate("未登录"));
-const showBalance = computed(() => loggedIn.value && (publicWeb.value ? currentUser.value?.role === "user" : !multiTenantEnabled.value));
+const loggedIn = computed(() => publicWeb.value ? !!currentUser.value : true);
+const canLogout = computed(() => publicWeb.value ? !!currentUser.value : !!toonflowAccountToken.value);
+const accountName = computed(() => (publicWeb.value
+  ? currentUser.value?.userName
+  : (settings.value.toonflowAccount as Partial<Login> | null)?.info?.userName || translate("默认用户")) || translate("未登录"));
+const showBalance = computed(() => (publicWeb.value ? currentUser.value?.role === "user" : !multiTenantEnabled.value && !!toonflowAccountToken.value));
 const updateDownloading = computed(() => desktopUpdateAction.value === "download"
   || (!!desktopUpdateSnapshot.value?.updating && !desktopUpdateSnapshot.value.updateReady));
 const updatePercentage = computed(() => {

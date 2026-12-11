@@ -5,7 +5,7 @@
     placement="top"
     :width="300"
     :popperStyle="{ padding: 0 }"
-    @update:visible="value => value ? openCaptcha() : closeCaptcha()">
+    @update:visible="value => value ? requestSmsCode() : closeCaptcha()">
     <div ref="codeBoxRef" class="smsCaptcha" @keydown.esc="closeCaptcha" />
     <template #reference>
       <el-button
@@ -73,6 +73,8 @@ const retryAt = ref(0);
 const now = ref(Date.now());
 const countdown = computed(() => Math.max(0, Math.ceil((retryAt.value - now.value) / 1000)));
 const storageKey = "toonflowSmsRetry";
+const tencentCaptchaAppId = typeof import.meta.env.VITE_TENCENT_CAPTCHA_APP_ID === "string"
+  ? import.meta.env.VITE_TENCENT_CAPTCHA_APP_ID.trim() : "";
 let captcha: CaptchaInstance | undefined;
 let controller: AbortController | undefined;
 let timer: ReturnType<typeof setInterval> | undefined;
@@ -97,13 +99,37 @@ function closeCaptcha() {
   sending.value = false;
 }
 
-async function openCaptcha() {
+async function submitSmsCode(phone: string, verify: { ticket: string; randstr: string }, isForget: boolean | undefined, signal: AbortSignal) {
+  const timestamp = await http<number>({
+    method: "POST", url: "/api/channel/user/sendSmsCode", signal,
+    data: { phone, verify, ...(isForget ? { isForget: 1 } : {}) },
+  });
+  if (signal.aborted) return;
+  retryAt.value = timestamp;
+  try { localStorage.setItem(storageKey, JSON.stringify({ phone, retryAt: timestamp })); } catch { /* ACT: 浏览器禁用存储时仅保留当前页面倒计时。 */ }
+  updateCountdown();
+  ElMessage.success("验证码已发送，请查收短信");
+}
+
+async function requestSmsCode() {
   if (props.disabled || props.visible === false || loading.value || sending.value || countdown.value > 0 || !props.phone.trim()) return;
   if (popupVisible.value) return;
   const phone = props.phone.trim();
   const isForget = props.isForget;
   const request = new AbortController();
   controller = request;
+  if (!tencentCaptchaAppId) {
+    // ACT: 未配置 VITE_TENCENT_CAPTCHA_APP_ID 时直接请求自有后端发送短信，不再加载第三方腾讯验证码。
+    sending.value = true;
+    try {
+      await submitSmsCode(phone, { ticket: "direct", randstr: "direct" }, isForget, request.signal);
+    } catch (error) {
+      if (!request.signal.aborted) ElMessage.error(error instanceof Error ? error.message : "发送短信验证码失败");
+    } finally {
+      if (controller === request) closeCaptcha();
+    }
+    return;
+  }
   loading.value = true;
   popupVisible.value = true;
   try {
@@ -111,7 +137,7 @@ async function openCaptcha() {
     await nextTick();
     if (request.signal.aborted || !codeBoxRef.value) return;
     let submitted = false;
-    captcha = new captchaConstructor(codeBoxRef.value, "195169519", async result => {
+    captcha = new captchaConstructor(codeBoxRef.value, tencentCaptchaAppId, async result => {
       if (submitted || request.signal.aborted || props.phone.trim() !== phone || props.isForget !== isForget) return;
       if (result.ret !== 0) return closeCaptcha();
       if (!result.ticket || !result.randstr) {
@@ -122,15 +148,7 @@ async function openCaptcha() {
       submitted = true;
       sending.value = true;
       try {
-        const timestamp = await http<number>({
-          method: "POST", url: "/api/channel/user/sendSmsCode", signal: request.signal,
-          data: { phone, verify: { ticket: result.ticket, randstr: result.randstr }, ...(isForget ? { isForget: 1 } : {}) },
-        });
-        if (request.signal.aborted) return;
-        retryAt.value = timestamp;
-        try { localStorage.setItem(storageKey, JSON.stringify({ phone, retryAt: timestamp })); } catch { /* ACT: 浏览器禁用存储时仅保留当前页面倒计时。 */ }
-        updateCountdown();
-        ElMessage.success("验证码已发送，请查收短信");
+        await submitSmsCode(phone, { ticket: result.ticket, randstr: result.randstr }, isForget, request.signal);
       } catch (error) {
         if (!request.signal.aborted) ElMessage.error(error instanceof Error ? error.message : "发送短信验证码失败");
       } finally {

@@ -102,7 +102,8 @@ export function registerAnonymousData() {
   }
 
   function report() {
-    if (!collecting || !privacySettings.value.dataCollectionEnabled) return;
+    // ACT: 私有化后端尚未就绪前默认暂停遥测上报，可通过 VITE_TELEMETRY_ENABLED=true 显式开启。
+    if (import.meta.env.VITE_TELEMETRY_ENABLED !== "true" || !collecting || !privacySettings.value.dataCollectionEnabled) return;
     accountTime();
     controller?.abort();
     controller = new AbortController();
@@ -143,7 +144,7 @@ export function registerAnonymousData() {
       agent,
     };
     void axios
-      .post("https://api.toonflow.net/web/telemetry/report", data, {
+      .post("https://api.huiyun-ai.cn/web/telemetry/report", data, {
         adapter: "fetch",
         fetchOptions: { keepalive: true, referrerPolicy: "no-referrer" },
         withCredentials: false,
