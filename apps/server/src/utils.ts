@@ -42,6 +42,7 @@ import * as personalization from "@/utils/personalization";
 import * as mentionFiles from "@/agent/mentionFiles";
 import * as channel from "@/utils/channel";
 import * as multiTenant from "@/utils/multiTenant";
+import * as gatewayConnections from "@/utils/gateway/connections";
 import * as pluginServer from "@/utils/pluginServer";
 
 export default {
@@ -92,5 +93,6 @@ export default {
   mentionFiles,
   channel,
   multiTenant,
+  gatewayConnections,
   pluginServer,
 };

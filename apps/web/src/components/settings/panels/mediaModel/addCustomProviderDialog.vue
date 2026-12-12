@@ -2,8 +2,8 @@
   <el-dialog
     v-model="visible"
     class="providerDialog"
-    :title="provider ? `编辑供应商代码：${provider.label}` : '添加媒体供应商'"
-    :width="provider ? 'min(760px, calc(100vw - 32px))' : 'min(960px, calc(100vw - 32px))'"
+    :title="provider ? `编辑${provider.kind === 'protocol' ? '协议网关' : '供应商代码'}：${provider.label}` : '添加媒体供应商'"
+    :width="provider ? 'min(820px, calc(100vw - 32px))' : 'min(980px, calc(100vw - 32px))'"
     alignCenter
     appendToBody
     destroyOnClose
@@ -12,9 +12,10 @@
     :showClose="!saving">
     <el-tabs v-if="!provider" v-model="mode" class="providerTabs">
       <el-tab-pane label="内置供应商" name="builtin" :disabled="navigationDisabled" />
-      <el-tab-pane label="自定义供应商" name="custom" :disabled="navigationDisabled" />
+      <el-tab-pane label="协议网关" name="protocol" :disabled="navigationDisabled" />
+      <el-tab-pane label="自定义脚本" name="custom" :disabled="navigationDisabled" />
     </el-tabs>
-    <div class="providerLayout" :class="{ providerEditing: !!provider || mode === 'custom' }">
+    <div class="providerLayout" :class="{ providerEditing: !!provider || mode !== 'builtin' }">
       <aside v-if="!provider && mode === 'builtin'" class="providerSidebar" aria-label="选择厂商">
         <button
           v-for="item in vendors"
@@ -54,6 +55,85 @@
             <el-table-column prop="label" label="显示名称" minWidth="180" showOverflowTooltip />
           </el-table>
           <el-alert v-if="formError" :title="formError" type="error" :closable="false" showIcon />
+        </section>
+        <section v-else-if="mode === 'protocol'" v-loading="loadingSource" class="providerContent protocolContent">
+          <div v-if="credentialPresets.length" class="presetSyncRow">
+            <el-text size="small" type="info">复用渠道：</el-text>
+            <el-select
+              modelValue=""
+              size="small"
+              placeholder="从已有文本供应商 / 共享渠道自动填充"
+              class="presetSelect"
+              @change="applyCredentialPreset">
+              <el-option
+                v-for="preset in credentialPresets"
+                :key="preset.key"
+                :label="`${preset.label}（${preset.sourceLabel}）`"
+                :value="preset.key" />
+            </el-select>
+          </div>
+          <el-form labelPosition="top" :disabled="saving || loadingSource" class="protocolForm" @submit.prevent>
+            <div class="protocolGrid">
+              <el-form-item label="Provider ID" required>
+                <el-input v-model="protocolForm.id" :disabled="!!provider" placeholder="小驼峰 ID，例如 myGateway" />
+              </el-form-item>
+              <el-form-item label="显示名称" required>
+                <el-input v-model="protocolForm.label" placeholder="例如 聚合媒体网关" />
+              </el-form-item>
+              <el-form-item label="主 API 地址" required>
+                <el-input v-model="protocolForm.apiUrl" dir="ltr" placeholder="https://api.example.com/v1" />
+              </el-form-item>
+              <el-form-item label="API Key" :required="!protocolForm.connectionId">
+                <el-input v-model="protocolForm.apiKey" type="password" dir="ltr" showPassword autocomplete="off" placeholder="输入鉴权密钥" />
+              </el-form-item>
+            </div>
+            <el-form-item label="备用节点地址（可选，多个用逗号或换行分隔，故障自动切换）">
+              <el-input v-model="protocolForm.fallbackText" type="textarea" :rows="2" dir="ltr" placeholder="https://backup.example.com/v1" />
+            </el-form-item>
+            <div class="protocolAdapters">
+              <el-form-item label="图像协议">
+                <el-select v-model="protocolForm.protocols.image" clearable placeholder="不启用">
+                  <el-option label="不启用" value="" />
+                  <el-option v-for="item in imageProtocols" :key="item.id" :label="`${item.label} (${item.id})`" :value="item.id" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="视频协议">
+                <el-select v-model="protocolForm.protocols.video" clearable placeholder="不启用">
+                  <el-option label="不启用" value="" />
+                  <el-option v-for="item in videoProtocols" :key="item.id" :label="`${item.label} (${item.id})`" :value="item.id" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="音频协议">
+                <el-select v-model="protocolForm.protocols.audio" clearable placeholder="不启用">
+                  <el-option label="不启用" value="" />
+                  <el-option v-for="item in audioProtocols" :key="item.id" :label="`${item.label} (${item.id})`" :value="item.id" />
+                </el-select>
+              </el-form-item>
+            </div>
+            <el-checkbox v-model="protocolForm.saveConnection">
+              同时保存为共享连接渠道（便于文本与媒体供应商一键复用密钥）
+            </el-checkbox>
+          </el-form>
+          <div class="protocolModelHeader">
+            <h4>模型列表 <el-text type="info">{{ protocolForm.models.length }}</el-text></h4>
+            <el-space wrap>
+              <el-button :icon="IconDownload" size="small" :disabled="saving" @click="discoverVisible = true">获取模型列表</el-button>
+              <el-button :icon="IconPlus" size="small" :disabled="saving" @click="openProtocolModelEditor">手动添加</el-button>
+            </el-space>
+          </div>
+          <div v-if="protocolForm.models.length" class="protocolModelList">
+            <div v-for="(item, idx) in protocolForm.models" :key="item.id" class="protocolModelRow">
+              <modelIcon :model="item.id" :size="18" />
+              <div class="protocolModelInfo">
+                <strong>{{ item.label }}</strong>
+                <el-text size="small" type="info">{{ item.id }}</el-text>
+              </div>
+              <el-tag size="small" type="info">{{ item.type }}</el-tag>
+              <el-button text type="danger" size="small" :icon="IconTrash" @click="protocolForm.models.splice(idx, 1)" />
+            </div>
+          </div>
+          <el-text v-else type="info" size="small">可点击「获取模型列表」从远端自动拉取，或手动添加模型</el-text>
+          <el-alert v-if="formError" class="formError" :title="formError" type="error" :closable="false" showIcon />
         </section>
         <section v-else v-loading="loadingSource" class="providerContent dialogContent">
           <el-form class="importForm" labelPosition="top" :disabled="saving || loadingSource || (!!provider && !revision)" @submit.prevent>
@@ -110,33 +190,67 @@
     </div>
     <template #footer>
       <el-button :disabled="saving" @click="visible = false">取消</el-button>
-      <el-button type="primary" :loading="saving" :disabled="loadingSource || (!!provider && !revision) || !(isUrlImport ? sourceUrl : source).trim()" @click="addProvider">{{ provider ? '保存修改' : '添加供应商' }}</el-button>
+      <el-button
+        v-if="mode === 'protocol'"
+        type="primary"
+        :loading="saving"
+        :disabled="loadingSource || (!!provider && !revision)"
+        @click="saveProtocolProvider">{{ provider ? '保存修改' : '添加协议供应商' }}</el-button>
+      <el-button
+        v-else
+        type="primary"
+        :loading="saving"
+        :disabled="loadingSource || (!!provider && !revision) || !(isUrlImport ? sourceUrl : source).trim()"
+        @click="addProvider">{{ provider ? '保存修改' : '添加供应商' }}</el-button>
     </template>
   </el-dialog>
+  <discoverModelsDialog
+    v-model="discoverVisible"
+    :apiUrl="protocolForm.apiUrl"
+    :apiKey="protocolForm.apiKey"
+    :fallbackUrls="parsedFallbackUrls"
+    :connectionId="protocolForm.connectionId || undefined"
+    :existingModels="protocolForm.models"
+    @confirm="mergeProtocolModels" />
+  <component
+    v-if="modelEditorDialog"
+    :is="modelEditorDialog"
+    v-model="modelEditorVisible"
+    :models="protocolForm.models"
+    @confirmed="addManualProtocolModel" />
   <component v-if="providerAgentDialog" :is="providerAgentDialog" v-model="agentVisible" :askUserEnabled="askUserEnabled" :provider="provider" :source="code" @generated="useGeneratedSource" />
 </template>
 
 <script setup lang="ts">
 import { translate } from "@toonflow/i18n/vue";
 import axios from "axios";
-import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch, type Component } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, shallowRef, toRaw, watch, type Component } from "vue";
 import formCreate, { copyProviderRules, type Api, type Options } from "@toonflow/provider-web/formCreate";
-import { IconFileCode, IconCode, IconFolderOpen, IconCopy, IconSparkles, IconLink } from "@tabler/icons-vue";
+import { IconFileCode, IconCode, IconFolderOpen, IconCopy, IconSparkles, IconLink, IconDownload, IconPlus, IconTrash } from "@tabler/icons-vue";
 import { ElMessage } from "element-plus";
 import { useBuiltinProviders } from "@/lib/builtinProviders";
 import { modelIcon } from "@toonflow/model-icons";
 import messageMarkdown from "@/components/messageMarkdown.vue";
 import { invalidateNodeModels } from "@toonflow/nodes-scaffold/nodeAi";
-import type { MediaProvider } from "@toonflow/provider-web/types";
+import type { MediaProvider, MediaProviderModel } from "@toonflow/provider-web/types";
 import { providerPrompt } from "./providerPrompt";
-import { modelChoices, saveSettings } from "@/stores/settings";
+import { modelChoices, saveSettings, settings } from "@/stores/settings";
 import { writeClipboardText } from "@/lib/clipboard";
 import { actualPlatform } from "@/lib/platform";
 import { withTerminalConfirm } from "@/lib/pluginInstallConfirmation";
+import {
+  buildCredentialPresets,
+  fetchGatewayConnections,
+  fetchMediaProtocolOptions,
+  saveGatewayConnection,
+  type GatewayConnectionItem,
+  type MediaProtocolOption,
+} from "@/lib/gatewayChannels";
+import discoverModelsDialog from "./discoverModelsDialog.vue";
 
 const { provider } = defineProps<{ provider?: MediaProvider }>();
 const visible = defineModel<boolean>({ default: false });
-const mode = ref<"builtin" | "custom">("builtin");
+const mode = ref<"builtin" | "protocol" | "custom">("builtin");
 const emit = defineEmits<{ added: [provider: MediaProvider]; saved: [provider: MediaProvider] }>();
 const { vendors, selectedProvider, activeProvider, source: builtinSource, listLoading, sourceLoading: builtinSourceLoading,
   listError, sourceError, listRefresh, sourceRefresh } = useBuiltinProviders<MediaProvider>("media", () => visible.value && !provider && mode.value === "builtin");
@@ -152,6 +266,36 @@ const addMethods = [
   { label: "粘贴代码", value: "code", icon: IconCode },
   { label: "通过链接获取", value: "url", icon: IconLink },
 ];
+const connections = ref<GatewayConnectionItem[]>([]);
+const protocolOptions = ref<MediaProtocolOption[]>([]);
+const credentialPresets = computed(() => buildCredentialPresets(connections.value));
+const imageProtocols = computed(() => protocolOptions.value.filter(item => item.mediaType === "image"));
+const videoProtocols = computed(() => protocolOptions.value.filter(item => item.mediaType === "video"));
+const audioProtocols = computed(() => protocolOptions.value.filter(item => item.mediaType === "audio"));
+const discoverVisible = ref(false);
+const modelEditorDialog = shallowRef<Component>();
+const modelEditorVisible = ref(false);
+const protocolForm = reactive({
+  id: "",
+  label: "",
+  apiUrl: "",
+  apiKey: "",
+  connectionId: "",
+  fallbackText: "",
+  saveConnection: false,
+  protocols: {
+    image: "openai-images",
+    video: "seedance-video",
+    audio: "openai-audio",
+  },
+  models: [] as MediaProviderModel[],
+});
+const parsedFallbackUrls = computed(() =>
+  protocolForm.fallbackText
+    .split(/[\n,]+/)
+    .map(item => item.trim())
+    .filter(Boolean),
+);
 const promptExpanded = ref(false);
 const code = ref("");
 const sourceUrl = ref("");
@@ -202,14 +346,37 @@ watch(visible, value => {
   openingAgent.value = false;
   if (!value) { agentVisible.value = false; return; }
   autoSwitchedToCustom.value = false;
-  mode.value = provider ? "custom" : "builtin";
+  mode.value = provider ? (provider.kind === "protocol" || provider.fileName.endsWith(".json") ? "protocol" : "custom") : "builtin";
   activeTab.value = provider ? "code" : "file";
   promptExpanded.value = false;
   formApi.value = undefined;
   addedProvider.value = undefined;
+  discoverVisible.value = false;
+  modelEditorVisible.value = false;
   code.value = sourceUrl.value = fileSource.value = fileName.value = formError.value = revision.value = "";
+  resetProtocolForm();
+  void fetchGatewayConnections().then(items => { connections.value = items; }).catch(() => {});
+  void fetchMediaProtocolOptions().then(items => { protocolOptions.value = items; }).catch(() => {});
   if (provider) void loadSource(provider.fileName);
 }, { immediate: true });
+
+function resetProtocolForm() {
+  Object.assign(protocolForm, {
+    id: "",
+    label: "",
+    apiUrl: "",
+    apiKey: "",
+    connectionId: "",
+    fallbackText: "",
+    saveConnection: false,
+    protocols: {
+      image: "openai-images",
+      video: "seedance-video",
+      audio: "openai-audio",
+    },
+    models: [],
+  });
+}
 
 async function loadSource(fileName: string) {
   const controller = new AbortController();
@@ -223,6 +390,29 @@ async function loadSource(fileName: string) {
     if (data.code !== 200 || !data.data) throw new Error(data.message || "读取供应商代码失败");
     code.value = data.data.source;
     revision.value = data.data.revision;
+    if (fileName.endsWith(".json") || data.data.source.trimStart().startsWith("{")) {
+      const parsed = JSON.parse(data.data.source) as Record<string, unknown>;
+      const configs = settings.value.mediaProviderConfigs as Record<string, Record<string, unknown>> | undefined;
+      const stored = parsed.id && typeof parsed.id === "string" ? configs?.[parsed.id] : undefined;
+      const protocols = parsed.protocols && typeof parsed.protocols === "object" ? parsed.protocols as Record<string, unknown> : {};
+      const fallbacks = Array.isArray(stored?.fallbackUrls) ? stored.fallbackUrls
+        : Array.isArray(parsed.fallbackUrls) ? parsed.fallbackUrls : [];
+      Object.assign(protocolForm, {
+        id: typeof parsed.id === "string" ? parsed.id : "",
+        label: typeof parsed.label === "string" ? parsed.label : "",
+        apiUrl: typeof stored?.apiUrl === "string" ? stored.apiUrl : (typeof parsed.defaultApiUrl === "string" ? parsed.defaultApiUrl : ""),
+        apiKey: typeof stored?.apiKey === "string" ? stored.apiKey : "",
+        connectionId: typeof parsed.connectionId === "string" ? parsed.connectionId : "",
+        fallbackText: fallbacks.filter((u): u is string => typeof u === "string").join("\n"),
+        saveConnection: false,
+        protocols: {
+          image: typeof protocols.image === "string" ? protocols.image : "",
+          video: typeof protocols.video === "string" ? protocols.video : "",
+          audio: typeof protocols.audio === "string" ? protocols.audio : "",
+        },
+        models: Array.isArray(parsed.models) ? JSON.parse(JSON.stringify(parsed.models)) : [],
+      });
+    }
   } catch (error) {
     if (controller.signal.aborted) return;
     formError.value = axios.isAxiosError(error) ? error.response?.data?.message || error.message : error instanceof Error ? error.message : "读取供应商代码失败";
@@ -336,6 +526,135 @@ async function addProvider() {
   }
 }
 
+function applyCredentialPreset(key: string) {
+  const preset = credentialPresets.value.find(item => item.key === key);
+  if (!preset) return;
+  if (!protocolForm.id && !provider && /^[a-z][a-zA-Z0-9]*$/.test(preset.label)) {
+    protocolForm.id = `${preset.label}Media`;
+  }
+  if (!protocolForm.label) {
+    protocolForm.label = `${preset.label}（媒体）`;
+  }
+  protocolForm.apiUrl = preset.apiUrl;
+  protocolForm.apiKey = preset.apiKey;
+  protocolForm.connectionId = preset.connectionId ?? "";
+  if (preset.fallbackUrls?.length) {
+    protocolForm.fallbackText = preset.fallbackUrls.join("\n");
+  }
+}
+
+function openProtocolModelEditor() {
+  modelEditorDialog.value ??= defineAsyncComponent(() => import("@toonflow/provider-web/modelEditor"));
+  modelEditorVisible.value = true;
+}
+
+function addManualProtocolModel(model: MediaProviderModel) {
+  protocolForm.models.push(model);
+}
+
+function mergeProtocolModels(picked: MediaProviderModel[]) {
+  const byId = new Map(protocolForm.models.map((item, idx) => [item.id, idx]));
+  for (const item of picked) {
+    const existingIndex = byId.get(item.id);
+    if (existingIndex === undefined) {
+      byId.set(item.id, protocolForm.models.length);
+      protocolForm.models.push(item);
+    } else {
+      const current = protocolForm.models[existingIndex]!;
+      protocolForm.models.splice(existingIndex, 1, current.type === item.type ? { ...item, ...current } : item);
+    }
+  }
+}
+
+async function saveProtocolProvider() {
+  if (saving.value || loadingSource.value || (provider && !revision.value)) return;
+  formError.value = "";
+  const id = protocolForm.id.trim();
+  const label = protocolForm.label.trim();
+  const apiUrl = protocolForm.apiUrl.trim();
+  const apiKey = protocolForm.apiKey.trim();
+  if (!/^[a-z][a-zA-Z0-9]*$/.test(id)) {
+    formError.value = "Provider ID 必须为小驼峰英文标识，例如 myGateway";
+    return;
+  }
+  if (!label) {
+    formError.value = "请填写显示名称";
+    return;
+  }
+  if (!apiUrl && !protocolForm.connectionId) {
+    formError.value = "请填写主 API 地址或选择共享连接渠道";
+    return;
+  }
+  const protocols = Object.fromEntries(
+    Object.entries(protocolForm.protocols).filter(([, value]) => typeof value === "string" && value.trim().length > 0),
+  );
+  if (!Object.keys(protocols).length) {
+    formError.value = "请至少启用一种媒体协议（图像、视频或音频）";
+    return;
+  }
+  const payloadJson: Record<string, unknown> = {
+    kind: "protocol",
+    id,
+    label,
+    ...(protocolForm.connectionId ? { connectionId: protocolForm.connectionId } : {}),
+    ...(apiUrl ? { defaultApiUrl: apiUrl } : {}),
+    ...(parsedFallbackUrls.value.length ? { fallbackUrls: parsedFallbackUrls.value } : {}),
+    protocols,
+    models: protocolForm.models,
+  };
+  const jsonSource = `${JSON.stringify(payloadJson, null, 2)}\n`;
+  saving.value = true;
+  try {
+    let savedProvider: MediaProvider;
+    if (provider) {
+      const { data } = await axios.put<{ code: number; data: MediaProvider; message?: string }>("/api/providers/media/save", {
+        fileName: provider.fileName,
+        revision: revision.value,
+        source: jsonSource,
+      }, { headers: { "x-toonflow-workspace": "1" } });
+      if (data.code !== 200 || !data.data) throw new Error(data.message || "保存协议供应商失败");
+      savedProvider = data.data;
+      revision.value = data.data.revision;
+      emit("saved", savedProvider);
+    } else {
+      const { data } = await axios.post<{ code: number; data: MediaProvider; message?: string }>("/api/providers/media/add", {
+        source: jsonSource,
+      });
+      if (data.code !== 200 || !data.data) throw new Error(data.message || "添加协议供应商失败");
+      savedProvider = data.data;
+      emit("added", savedProvider);
+    }
+    const configPatch: Record<string, unknown> = {
+      ...(apiUrl ? { apiUrl } : {}),
+      ...(apiKey ? { apiKey } : {}),
+      ...(parsedFallbackUrls.value.length ? { fallbackUrls: parsedFallbackUrls.value } : {}),
+    };
+    if (Object.keys(configPatch).length) {
+      await saveSettings(currentSettings => {
+        const configs = currentSettings.mediaProviderConfigs as Record<string, Record<string, unknown>> | undefined;
+        const current = configs?.[id];
+        return { mediaProviderConfigs: { ...configs, [id]: { ...toRaw(current), ...configPatch } } };
+      });
+    }
+    if (protocolForm.saveConnection && apiUrl) {
+      await saveGatewayConnection({
+        id,
+        label,
+        apiUrl,
+        apiKey,
+        ...(parsedFallbackUrls.value.length ? { fallbackUrls: parsedFallbackUrls.value } : {}),
+      });
+    }
+    invalidateNodeModels("media");
+    ElMessage.success(provider ? "协议供应商已保存" : "协议供应商已添加");
+    visible.value = false;
+  } catch (error) {
+    formError.value = axios.isAxiosError(error) ? error.response?.data?.message || error.message : error instanceof Error ? error.message : "保存协议供应商失败";
+  } finally {
+    saving.value = false;
+  }
+}
+
 async function copyPrompt() {
   try {
     await writeClipboardText(developmentPrompt.value);
@@ -347,6 +666,72 @@ async function copyPrompt() {
 </script>
 
 <style lang="scss" scoped>
+.protocolContent {
+  .presetSyncRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 14px;
+
+    .presetSelect { flex: 1 1 240px; }
+  }
+
+  .protocolGrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 12px;
+  }
+
+  .protocolAdapters {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0 12px;
+  }
+
+  .protocolModelHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 18px 0 10px;
+
+    h4 { margin: 0; }
+  }
+
+  .protocolModelList {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 220px;
+    overflow-y: auto;
+    padding: 4px 0;
+
+    .protocolModelRow {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border: 1px solid var(--el-border-color-lighter);
+      border-radius: var(--el-border-radius-base);
+
+      .protocolModelInfo {
+        display: flex;
+        flex: 1 1 0;
+        flex-direction: column;
+        min-width: 0;
+
+        strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      }
+    }
+  }
+
+  @media (max-width: 640px) {
+    .protocolGrid,
+    .protocolAdapters {
+      grid-template-columns: 1fr;
+    }
+  }
+}
+
 .dialogContent {
   .importForm {
     .methodField {

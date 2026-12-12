@@ -49,6 +49,21 @@
             v-model:fetching="builtinFetching" />
         </template>
         <section v-else class="providerContent">
+          <div v-if="credentialPresets.length" class="presetSyncRow">
+            <el-text size="small" type="info">复用渠道：</el-text>
+            <el-select
+              modelValue=""
+              size="small"
+              placeholder="从已有媒体配置 / 共享渠道填充 URL 与 Key"
+              class="presetSelect"
+              @change="applyCredentialPreset">
+              <el-option
+                v-for="preset in credentialPresets"
+                :key="preset.key"
+                :label="`${preset.label}（${preset.sourceLabel}）`"
+                :value="preset.key" />
+            </el-select>
+          </div>
           <el-form ref="providerForm" :model="form" :rules="rules" labelPosition="top" :disabled="saving" class="customProviderForm">
             <h4 class="sectionTitle">连接配置</h4>
             <div class="formGrid">
@@ -76,8 +91,12 @@
             </el-form-item>
             <div class="modelHeader">
               <el-text tag="strong">模型列表</el-text>
-              <el-button :icon="IconDownload" :loading="fetching" @click="fetchModels()">获取模型列表</el-button>
+              <el-space wrap>
+                <el-button :icon="IconPlugConnected" :loading="testing" :disabled="saving || fetching" @click="testConnection()">测试连接</el-button>
+                <el-button :icon="IconDownload" :loading="fetching" :disabled="saving || testing" @click="fetchModels()">获取模型列表</el-button>
+              </el-space>
             </div>
+            <el-alert v-if="testFeedback" class="testAlert" :title="testFeedback.message" :type="testFeedback.ok ? 'success' : 'error'" :closable="true" showIcon @close="testFeedback = undefined" />
             <div class="modelList">
               <div v-for="item in models" :key="item.key" class="modelItem">
                 <div class="modelRow">
@@ -206,23 +225,29 @@ import {
   IconChevronDown,
   IconChevronUp,
   IconSearch,
+  IconPlugConnected,
 } from "@tabler/icons-vue";
 import { saveSettings, type CustomProvider, type CustomProviderModel } from "@/stores/settings";
 import { useBuiltinProviders, type BuiltinLanguageProvider } from "@/lib/builtinProviders";
 import { modelIcon } from "@toonflow/model-icons";
 import { thinkingLevels, type ThinkingLevel, type ReasoningEfforts } from "@toonflow/server/modelReasoning";
+import { buildCredentialPresets, fetchGatewayConnections, type GatewayConnectionItem } from "@/lib/gatewayChannels";
 import addProviderDialog from "./addProviderDialog.vue";
 
 const props = defineProps<{ provider?: CustomProvider }>();
 const visible = defineModel<boolean>({ default: false });
 const addMode = ref<"builtin" | "custom">("builtin");
+const connections = ref<GatewayConnectionItem[]>([]);
+const credentialPresets = computed(() => buildCredentialPresets(connections.value));
 const { vendors, selectedProvider, activeProvider, listLoading, sourceLoading, listError, sourceError, listRefresh, sourceRefresh } = useBuiltinProviders<BuiltinLanguageProvider>(
   "language", () => visible.value && !props.provider && addMode.value === "builtin",
 );
 const builtinForm = ref<InstanceType<typeof addProviderDialog>>();
 const builtinSaving = ref(false);
 const builtinFetching = ref(false);
-const busy = computed(() => saving.value || fetching.value || builtinSaving.value || builtinFetching.value);
+const testing = ref(false);
+const testFeedback = ref<{ ok: boolean; message: string }>();
+const busy = computed(() => saving.value || fetching.value || testing.value || builtinSaving.value || builtinFetching.value);
 const providerForm = ref<FormInstance>();
 const form = reactive({ id: "", label: "", apiUrl: "", protocol: "openai-completions", apiKey: "", headers: [] as { key: string; name: string; value: string }[] });
 const models = ref<(CustomProviderModel & { key: string })[]>([]);
@@ -293,6 +318,7 @@ watch(visible, (value) => {
   if (value) {
     addMode.value = props.provider ? "custom" : "builtin";
     resetForm();
+    void fetchGatewayConnections().then(items => { connections.value = items; }).catch(() => {});
     if (props.provider) {
       const { models: providerModels, id, label, apiUrl, protocol, apiKey, headers } = props.provider;
       Object.assign(form, { id, label, apiUrl, protocol, apiKey });
@@ -322,7 +348,24 @@ function resetForm() {
   fetchedModels.value = [];
   selectedIds.value = new Set();
   modelSearch.value = "";
+  testFeedback.value = undefined;
   formError.value = "";
+}
+
+function applyCredentialPreset(key: string) {
+  const preset = credentialPresets.value.find(item => item.key === key);
+  if (!preset) return;
+  if (!form.id && !props.provider && /^[a-zA-Z0-9_-]+$/.test(preset.label)) {
+    form.id = preset.label;
+  }
+  if (!form.label) {
+    form.label = preset.label;
+  }
+  form.apiUrl = preset.apiUrl;
+  form.apiKey = preset.apiKey;
+  if (preset.headers && Object.keys(preset.headers).length) {
+    form.headers = Object.entries(preset.headers).map(([name, value]) => ({ key: crypto.randomUUID(), name, value }));
+  }
 }
 
 function submitProvider() {
@@ -347,6 +390,45 @@ function getProviderHeaders() {
     entries.push([name, item.value]);
   }
   return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
+async function testConnection() {
+  if (saving.value || fetching.value || testing.value || !visible.value || addMode.value !== "custom") return;
+  testing.value = true;
+  testFeedback.value = undefined;
+  formError.value = "";
+  const controller = new AbortController();
+  request = controller;
+  try {
+    if (!(await providerForm.value?.validateField(["apiUrl", "headers"]).catch(() => false)) || controller.signal.aborted) return;
+    const modelIds = models.value.map(item => item.id.trim()).filter(Boolean);
+    const { data } = await axios.post<{ code: number; data: { ok: boolean; latencyMs: number; message: string }; message?: string }>(
+      "/api/providers/test",
+      {
+        apiUrl: form.apiUrl.trim(),
+        protocol: form.protocol,
+        apiKey: form.apiKey.trim(),
+        headers: getProviderHeaders(),
+        modelIds,
+      },
+      { signal: controller.signal, timeout: 35000 },
+    );
+    if (controller.signal.aborted) return;
+    if (data.code !== 200 || !data.data) throw new Error(data.message || "测试连接失败");
+    testFeedback.value = { ok: data.data.ok, message: `${data.data.message}（${data.data.latencyMs} ms）` };
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      const message = axios.isAxiosError(error)
+        ? error.response?.data?.message || "测试连接失败，请检查配置"
+        : error instanceof Error ? error.message : "测试连接失败";
+      testFeedback.value = { ok: false, message };
+    }
+  } finally {
+    if (request === controller) {
+      request = undefined;
+      testing.value = false;
+    }
+  }
 }
 
 async function fetchModels() {
@@ -642,6 +724,10 @@ async function addProvider() {
     margin: 16px 0;
   }
 
+  .testAlert {
+    margin: 8px 0 12px;
+  }
+
   @media (max-width: 560px) {
     .formGrid {
       grid-template-columns: 1fr;
@@ -651,5 +737,14 @@ async function addProvider() {
 .modelResults {
   height: min(420px, 55dvh);
   margin: 12px 0;
+}
+
+.presetSyncRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+
+  .presetSelect { flex: 1 1 240px; }
 }
 </style>

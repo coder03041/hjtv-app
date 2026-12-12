@@ -8,6 +8,7 @@
   },
   "exports": {
     ".": "./index.ts",
-    "./types": "./types.d.ts"
+    "./types": "./types.d.ts",
+    "./builtinCatalog": "./builtinCatalog.ts"
   }
 }

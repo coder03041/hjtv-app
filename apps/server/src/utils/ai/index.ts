@@ -14,7 +14,7 @@ import { getConfiguredProviders, getModelLimits, getModelReasoning, getProviderB
 import { modelGateway, requireDirectModelAccess } from "@/utils/multiTenant/gateway";
 import { createBillingUsageTracker } from "@/utils/ai/billingUsage";
 
-export { fetchProviderModels } from "@/utils/ai/models";
+export { fetchProviderModels, testProviderConnection } from "@/utils/ai/models";
 export { accountProviderSchema, getAccountProvider, getAccountToken, getConfiguredProviders, getModelLimits, getModelReasoning, providerSchema, reasoningEffortsSchema } from "@/utils/ai/provider";
 
 export async function getConfiguredModel(providerId: string, modelId: string) {

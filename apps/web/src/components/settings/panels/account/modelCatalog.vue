@@ -5,7 +5,7 @@
       <el-input v-model="search" class="modelSearch" :prefixIcon="IconSearch" placeholder="搜索模型名称" aria-label="搜索模型名称" clearable />
     </div>
     <el-alert v-if="errorMessage" :title="errorMessage" type="error" :closable="false" showIcon>
-      <el-button size="small" @click="refresh">重试</el-button>
+      <el-button size="small" @click="() => refresh()">重试</el-button>
     </el-alert>
     <div v-loading="loading" class="catalogGrid">
       <article v-for="model in filteredModels" :key="model.id" class="modelCard" :aria-label="model.name">

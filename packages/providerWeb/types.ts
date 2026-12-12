@@ -13,8 +13,25 @@ export type MediaProvider = {
   version?: string;
   readme?: string;
   modelsUrl?: string;
+  kind?: "protocol" | "script";
+  protocols?: {
+    image?: string;
+    video?: string;
+    audio?: string;
+  };
+  connectionId?: string;
+  defaultApiUrl?: string;
+  fallbackUrls?: string[];
+  timeoutMs?: number;
+  maxRetries?: number;
   rules?: Record<string, unknown>[];
   models: MediaProviderModel[];
+  capabilities?: {
+    image: boolean;
+    video: boolean;
+    audio: boolean;
+    resume: boolean;
+  };
   revision: string;
   loadError?: string;
 };

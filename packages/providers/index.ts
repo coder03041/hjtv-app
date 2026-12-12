@@ -1,6 +1,13 @@
 /// <reference path="./types.d.ts" />
 
 export type Provider = ProviderDefinition;
+export type ProviderModel<TRules extends readonly ProviderFormRule[] = readonly ProviderFormRule[]> = globalThis.ProviderModel<TRules>;
+export type ProviderFormRule = globalThis.ProviderFormRule;
+export type ImageRequest = globalThis.ImageRequest;
+export type VideoRequest = globalThis.VideoRequest;
+export type AudioRequest = globalThis.AudioRequest;
+export type MediaInput = globalThis.MediaInput;
+export type MediaAsset = globalThis.MediaAsset;
 export type ProviderPrice = NonNullable<Awaited<ReturnType<NonNullable<Provider["getPrice"]>>>>;
 export type ProviderPriceRequest = Parameters<NonNullable<Provider["getPrice"]>>[0];
 export type ProviderPriceReference = NonNullable<ProviderPriceRequest["images"]>[number];

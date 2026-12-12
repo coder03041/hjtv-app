@@ -31,6 +31,7 @@ declare module 'vue' {
     Developer: typeof import('./../components/settings/panels/developer/index.vue')['default']
     DevelopmentNotice: typeof import('./../components/settings/panels/multiTenant/developmentNotice.vue')['default']
     DeviceLink: typeof import('./../components/settings/panels/deviceLink/index.vue')['default']
+    DiscoverModelsDialog: typeof import('./../components/settings/panels/mediaModel/discoverModelsDialog.vue')['default']
     ElAlert: typeof import('element-plus/es')['ElAlert']
     ElAutoResizer: typeof import('element-plus/es')['ElAutoResizer']
     ElAvatar: typeof import('element-plus/es')['ElAvatar']
