@@ -38,6 +38,7 @@ export type AgentConversation = {
   providerId?: string;
   modelId?: string;
   thinkingLevel?: string;
+  expertId?: string;
   stats?: AgentStats;
   contextUsage?: AgentContext;
   parentFile?: string;

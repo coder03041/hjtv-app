@@ -67,6 +67,7 @@ import {
   IconUsersGroup,
   IconDatabase,
   IconPuzzle,
+  IconSparkles,
 } from "@tabler/icons-vue";
 
 const userAccount = computed(() => tenantWeb("memberShell")?.account ?? moduleUnavailable);
@@ -85,6 +86,13 @@ const allSettingsPanels: SettingsPanel[] = [
     component: defineAsyncComponent(() => import("./panels/languageModel/index.vue")),
   },
   { id: "mediaModel", label: "媒体模型", icon: IconPhotoVideo, component: defineAsyncComponent(() => import("./panels/mediaModel/index.vue")) },
+  {
+    id: "experts",
+    label: "技能专家",
+    icon: IconSparkles,
+    groupLabel: "创作",
+    component: defineAsyncComponent(() => import("./panels/experts/index.vue")),
+  },
   {
     id: "pluginMarket",
     label: "插件市场",

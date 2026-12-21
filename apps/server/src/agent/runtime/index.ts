@@ -22,6 +22,7 @@ import { configureAgentDelivery } from "@/agent/runtime/delivery";
 import { getAgentImageReference, getOffloadedImageText, readAgentImage } from "@/agent/runtime/imageAttachments";
 import { createSubAgentTool } from "@/agent/tools/subAgent";
 import { createMemoryTool } from "@/agent/tools/memory";
+import { getExpertSystemPrompt } from "@/utils/experts";
 import { createAutomationTool } from "@/agent/tools/automation";
 import { isEnabled as isMultiTenantEnabled } from "@/utils/multiTenant/mode";
 import { createReportTool } from "@/agent/tools/report";
@@ -55,6 +56,7 @@ type AgentOptions = {
   runId?: string;
   expectedRunId?: string;
   resendFrom?: string;
+  expertId?: string;
   streamingBehavior?: "steer" | "followUp";
   goalStart?: { id: string; revision: number };
   canvas?: CanvasContext;
@@ -80,6 +82,7 @@ export async function run(
     runId,
     expectedRunId,
     resendFrom,
+    expertId,
     streamingBehavior,
     goalStart,
     canvas,
@@ -175,6 +178,7 @@ export async function run(
     const parentFile = getParentSessionFile(history);
     const automation = scheduled === "delegated" ? undefined : scheduled;
     if ((operation || automation) && parentFile) throw Object.assign(new Error("请在主对话中使用此命令"), { status: 400 });
+    const expertPrompt = !operation && !parentFile && expertId !== undefined ? await getExpertSystemPrompt(expertId) : "";
     if (operation && !history.getBranch().some(entry => entry.type === "message")) {
       throw Object.assign(new Error("暂无可压缩的上下文"), { status: 400 });
     }
@@ -265,6 +269,7 @@ export async function run(
         history.appendModelChange(providerId, modelId);
       if (previous.messages.length && previous.thinkingLevel !== effectiveThinkingLevel) history.appendThinkingLevelChange(effectiveThinkingLevel);
       history.appendCustomEntry("toonflowReasoning", { thinkingLevel: thinkingLevel ?? null });
+      if (!parentFile && expertId !== undefined) history.appendCustomEntry("toonflowExpert", { expertId: expertId || null });
     }
     const { session } = await createAgentSession({
       cwd,
@@ -301,7 +306,7 @@ export async function run(
       // 每次模型请求按当前分支取模式，评审通过后同一轮的下一步即可执行。
       if (!compacting && !parentFile) {
         const planPrompt = readAgentPlan(history).active ? planInstructions : "";
-        context = { ...context, systemPrompt: [context.systemPrompt, planPrompt, replyLanguageInstruction].filter(Boolean).join("\n\n") };
+        context = { ...context, systemPrompt: [context.systemPrompt, expertPrompt, planPrompt, replyLanguageInstruction].filter(Boolean).join("\n\n") };
       }
       const stream = await streamFunction(model, context, options);
       // ACT: 摘要落盘前拒绝空正文，压缩、重试和普通回复仍由 SDK 处理。
@@ -541,6 +546,7 @@ export async function run(
         history.appendModelChange(providerId, modelId);
         history.appendThinkingLevelChange(effectiveThinkingLevel);
         history.appendCustomEntry("toonflowReasoning", { thinkingLevel: thinkingLevel ?? null });
+        if (!parentFile && expertId !== undefined) history.appendCustomEntry("toonflowExpert", { expertId: expertId || null });
         session.agent.state.messages = history.buildSessionContext().messages;
         userMessageId = history.getBranch().findLast((entry) => entry.type === "message" && entry.message.role === "user")?.id;
       }

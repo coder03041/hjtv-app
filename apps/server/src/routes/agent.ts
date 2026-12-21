@@ -23,6 +23,7 @@ const inputSchema = z.object({
   sessionFile: z.string().regex(/^[\w-]+\.jsonl$/).optional(),
   goalStart: z.strictObject({ id: z.uuid(), revision: z.number().int().positive() }).optional(),
   resendFrom: z.string().min(1).max(128).optional(),
+  expertId: z.string().trim().max(64).optional(),
   streamingBehavior: z.enum(["steer", "followUp"]).optional(),
   canvas: z.strictObject({
     // 允许空 id：尚未打开画布时前端仍会带上画布上下文，Agent 可据此调用 addCanvas/getCanvas。

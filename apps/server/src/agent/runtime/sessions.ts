@@ -518,6 +518,8 @@ export async function getAgentSession(cwd: string, path: string) {
   }));
   const reasoning = branch.findLast(entry => entry.type === "custom" && entry.customType === "toonflowReasoning");
   const reasoningSelection = z.object({ thinkingLevel: z.enum(thinkingLevels).nullable() }).safeParse(reasoning?.type === "custom" ? reasoning.data : undefined);
+  const expertEntry = branch.findLast(entry => entry.type === "custom" && entry.customType === "toonflowExpert");
+  const expertSelection = z.object({ expertId: z.string().nullable() }).safeParse(expertEntry?.type === "custom" ? expertEntry.data : undefined);
   const attachmentMessages = new Map(
     branch.flatMap((entry) => {
       if (entry.type !== "custom" || !["toonflowAttachments", "toonflowUserMessage"].includes(entry.customType)) return [];
@@ -675,6 +677,7 @@ export async function getAgentSession(cwd: string, path: string) {
     providerId: model?.provider,
     modelId: model?.modelId,
     thinkingLevel: reasoningSelection.success ? reasoningSelection.data.thinkingLevel ?? undefined : context.thinkingLevel,
+    expertId: expertSelection.success ? expertSelection.data.expertId ?? undefined : undefined,
     parentFile: getParentSessionFile(history),
     subAgents: [...subAgents.values()],
     running: Boolean(active),

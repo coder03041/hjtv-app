@@ -92,6 +92,8 @@ declare module 'vue' {
     ElText: typeof import('element-plus/es')['ElText']
     ElTooltip: typeof import('element-plus/es')['ElTooltip']
     ElTree: typeof import('element-plus/es')['ElTree']
+    ExpertBar: typeof import('./../components/agent/conversation/expertBar.vue')['default']
+    Experts: typeof import('./../components/settings/panels/experts/index.vue')['default']
     Ffmpeg: typeof import('./../components/settings/panels/pluginMarket/ffmpeg.vue')['default']
     FfmpegRequired: typeof import('./../components/settings/ffmpegRequired.vue')['default']
     FrameRatePreview: typeof import('./../components/updateBox/frameRatePreview.vue')['default']

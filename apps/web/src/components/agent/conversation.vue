@@ -42,6 +42,12 @@
         </div>
       </div>
     </section>
+    <expertBar
+      v-if="!initialSession?.parentFile && !reviewQuestion"
+      v-model="activeExpertId"
+      :experts="experts"
+      :disabled="!active || locked || remoteRunning"
+    />
     <planReview v-if="reviewQuestion && directory" :key="reviewQuestion.callId" :question="reviewQuestion" :directory="directory" @answered="answeredReview = $event" />
     <messageInput
       v-show="!reviewQuestion"
@@ -102,6 +108,8 @@ import messageInput from "./conversation/messageInput.vue";
 import goalBar from "./conversation/goalBar.vue";
 import automationBar from "./conversation/automationBar.vue";
 import planReview from "./conversation/planReview.vue";
+import expertBar from "./conversation/expertBar.vue";
+import type { PublicSkillExpert } from "@/lib/experts";
 
 const props = defineProps<{ active: boolean; initialSession: AgentConversation | null; initialModel?: string; sessionFile?: string; automations: AgentAutomation[]; cancellingAutomation: boolean; disabled: boolean; branchingId?: string }>();
 const emit = defineEmits<{ session: [file: string]; sent: [prompt: string]; event: [event: AgentEvent]; branch: [message: AgentMessage]; automations: [entry: AgentAutomationEntry]; automationsChanged: []; cancelAutomation: [task: AgentAutomation] }>();
@@ -141,6 +149,42 @@ const locked = computed(() => props.disabled || busy.value || submitting.value |
 const editingId = ref<string>();
 const queueLocked = computed(() => !props.active || props.disabled || submitting.value || stopping.value || projectStops.value > 0
   || compacting.value || deletingId.value !== undefined || restoringAttachment.value || voiceActive.value || editingId.value !== undefined);
+const experts = ref<PublicSkillExpert[]>([]);
+const activeExpertId = ref(props.initialSession?.expertId ?? "");
+const persistedExpertId = ref(props.initialSession?.expertId ?? "");
+const expertDirty = computed(() => activeExpertId.value !== persistedExpertId.value);
+let expertsController: AbortController | undefined;
+
+async function loadExperts() {
+  expertsController?.abort();
+  expertsController = new AbortController();
+  try {
+    const result = await http<{ items: PublicSkillExpert[] }>({
+      method: "GET",
+      url: "/api/experts/list",
+      signal: expertsController.signal,
+    });
+    experts.value = result.items ?? [];
+  } catch (error) {
+    if (!expertsController.signal.aborted) console.warn("加载技能专家失败", error);
+  }
+}
+
+watch(() => props.initialSession?.expertId, (expertId) => {
+  if (expertDirty.value) return;
+  activeExpertId.value = expertId ?? "";
+  persistedExpertId.value = expertId ?? "";
+});
+
+onMounted(() => {
+  void loadExperts();
+  window.addEventListener("toonflow:experts-updated", loadExperts);
+});
+
+onBeforeUnmount(() => {
+  expertsController?.abort();
+  window.removeEventListener("toonflow:experts-updated", loadExperts);
+});
 let controller: AbortController | undefined;
 let queueController: AbortController | undefined;
 let commandController: AbortController | undefined;
@@ -830,10 +874,11 @@ async function sendMessage(source?: AgentMessage, command?: { prompt: string; go
     const response = await fetch("/api/agent", {
       method: "POST",
       headers: { "Accept-Language": locale.value, "Content-Type": "application/json", "x-toonflow-workspace": "1" },
-      body: JSON.stringify({ prompt, mentions, attachments: attachments.map(({ name, path, mimeType }) => ({ name, path, mimeType })), directory, runId: requestRunId, providerId: currentModel.providerId, modelId: currentModel.modelId, thinkingLevel: reasoningEffort.value || undefined, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, sessionFile: props.sessionFile, resendFrom, goalStart: command?.goalStart, canvas: canvasContext ? { id: canvasContext.id, tools: canvasContext.tools } : undefined }),
+      body: JSON.stringify({ prompt, mentions, attachments: attachments.map(({ name, path, mimeType }) => ({ name, path, mimeType })), directory, runId: requestRunId, providerId: currentModel.providerId, modelId: currentModel.modelId, thinkingLevel: reasoningEffort.value || undefined, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, sessionFile: props.sessionFile, resendFrom, expertId: expertDirty.value || resendFrom ? activeExpertId.value : undefined, goalStart: command?.goalStart, canvas: canvasContext ? { id: canvasContext.id, tools: canvasContext.tools } : undefined }),
       signal: requestController.signal,
     });
     connected = response.ok;
+    if (response.ok && (expertDirty.value || resendFrom)) persistedExpertId.value = activeExpertId.value;
     for await (const event of readAgentEvents(response, requestController.signal)) {
       if (pendingDraft.value && (event.type === "userMessage" || event.type === "accepted")) {
         try { sessionStorage.removeItem(pendingDraft.value); }
