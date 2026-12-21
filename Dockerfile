@@ -1,5 +1,10 @@
 FROM oven/bun:1.4.5 AS whisper
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl cmake g++ make
+RUN apt-get update -o Acquire::Retries=5 \
+    && for attempt in 1 2 3; do \
+        apt-get install -y --no-install-recommends -o Acquire::Retries=5 ca-certificates curl cmake g++ make && break; \
+        if [ "$attempt" = "3" ]; then exit 1; fi; \
+        apt-get update -o Acquire::Retries=5; \
+    done
 WORKDIR /whisper
 COPY apps/server/scripts/buildWhisper.ts /buildWhisper.ts
 RUN bun /buildWhisper.ts /whisper
@@ -24,8 +29,12 @@ FROM oven/bun:1.4.5
 
 WORKDIR /app
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates ffmpeg fonts-noto-cjk \
+RUN apt-get update -o Acquire::Retries=5 \
+    && for attempt in 1 2 3; do \
+        apt-get install -y --no-install-recommends -o Acquire::Retries=5 ca-certificates ffmpeg fonts-noto-cjk && break; \
+        if [ "$attempt" = "3" ]; then exit 1; fi; \
+        apt-get update -o Acquire::Retries=5; \
+    done \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=whisper /whisper/build/bin/whisper-cli /usr/local/bin/whisper-cli
