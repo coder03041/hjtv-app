@@ -1,7 +1,7 @@
 import { parentPort } from "node:worker_threads";
 import { msg } from "@toonflow/i18n";
 import { messageError } from "@toonflow/i18n/errors";
-import { assertTenantFfmpegInputs, createFfmpeg } from "./runtime";
+import { createFfmpeg } from "./runtime";
 import { executeRemoteFfmpeg, serializeError } from "./remote";
 import type { FfmpegWorkerRequest, FfmpegWorkerResponse } from "./workerClient";
 
@@ -32,8 +32,7 @@ async function run(message: Exclude<FfmpegWorkerRequest, { type: "cancel" }>, si
   const factory = createFfmpeg(message.cwd);
   factory.setFfmpegPath(message.paths.ffmpeg);
   factory.setFfprobePath(message.paths.ffprobe);
-  const beforeInvoke = message.tenantSandbox ? () => assertTenantFfmpegInputs(message.cwd, message.request) : undefined;
-  await executeRemoteFfmpeg(factory, message.request, event => send({ id: message.id, type: "event", event }), signal, beforeInvoke);
+  await executeRemoteFfmpeg(factory, message.request, event => send({ id: message.id, type: "event", event }), signal);
   send({ id: message.id, type: "done" });
 }
 

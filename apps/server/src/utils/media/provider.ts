@@ -11,14 +11,12 @@ import { z } from "zod";
 import { getRuntimePlatform } from "@/lib/platform";
 import conf from "@/utils/conf";
 import { isEnabled } from "@/utils/multiTenant/mode";
-import { accountProviderSchema, getAccountProvider, getAccountToken, providerHeadersSchema, providerSchema } from "@/utils/ai/provider";
+import { accountProviderSchema, getAccountProvider, getAccountToken, modelIconSchema, modelTagsSchema, providerSchema } from "@/utils/ai/provider";
 import type { ProviderSources } from "@/utils/channel/types";
 import { convertAudio } from "@/utils/media/audioProcessor";
 import { createWorkspaceFfmpeg } from "@/utils/ffmpeg";
 import { lockWorkspaceFiles, writeWorkspaceFile } from "@/utils/workspace/files";
-import { connectionIdSchema, getConnection } from "@/utils/gateway/connections";
-import { buildCandidateBaseUrls, gatewayFetch } from "@/utils/gateway/httpClient";
-import { buildDefaultMediaModel, compileProtocolProvider, getMediaAdapter, inferMediaModelType, type ProtocolProviderDefinition } from "@/utils/media/adapters";
+import type { TaskLog } from "@/utils/media/taskLog";
 
 type Expression = Extract<ReturnType<typeof parseExpression>, { type: "ParenthesizedExpression" }>["expression"];
 type ObjectExpression = Extract<Expression, { type: "ObjectExpression" }>;
@@ -26,17 +24,9 @@ type ObjectExpression = Extract<Expression, { type: "ObjectExpression" }>;
 const providerTranspiler = new Bun.Transpiler({ loader: "ts", target: "bun", define: { require: "undefined" } });
 const accountSourcePrefix = "// Toonflow account provider\n";
 
-const providerIdSchema = z.string().max(96).regex(/^[a-z][a-zA-Z0-9-]*$/)
+const providerIdSchema = z.string().max(96).regex(/^[a-z][a-zA-Z0-9]*$/)
   .refine(value => !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(value), "供应商 ID 不能是系统保留文件名");
-export function getMediaProviderFileParts(fileName: string) {
-  const ext = fileName.endsWith(".ts") ? ".ts" : fileName.endsWith(".json") ? ".json" : "";
-  const id = ext ? fileName.slice(0, -ext.length) : "";
-  return { ext, id };
-}
-export const mediaProviderFileSchema = z.string().refine(value => {
-  const { ext, id } = getMediaProviderFileParts(value);
-  return !!ext && providerIdSchema.safeParse(id).success;
-}, "供应商文件名无效");
+export const mediaProviderFileSchema = z.string().refine(value => value.endsWith(".ts") && providerIdSchema.safeParse(value.slice(0, -3)).success, "供应商文件名无效");
 const providerRulesSchema = z.array(z.record(z.string(), z.json()));
 export const mediaModelsSchema = z.array(z.object({
   id: z.string().min(1).max(200).refine(value => !!value.trim()),
@@ -54,6 +44,9 @@ export const mediaModelsSchema = z.array(z.object({
     title: z.string(),
     voice: z.string(),
   }).catchall(z.json())).optional(),
+  tags: modelTagsSchema.optional(),
+  index: z.number().optional(),
+  icon: modelIconSchema.optional(),
 }).catchall(z.json())).max(2000).refine(models => new Set(models.map(model => model.id)).size === models.length, "模型 ID 不能重复");
 
 function invalid(message: string, status = 400): never {
@@ -83,6 +76,11 @@ function mediaErrorMessage(value: unknown, config: Record<string, unknown>, dept
     if (!message && typeof data.data === "string") message = mediaErrorMessage(data.data, config, depth + 1);
   }
   if (!message || /^\s*<(?:!doctype|html|head|body)\b/i.test(message)) return "";
+  return maskSecrets(message, config);
+}
+
+/** 遮盖文本里出现的供应商凭据、Bearer 令牌和查询参数值。 */
+function maskSecrets(message: string, config: Record<string, unknown>) {
   const secrets = new Set<string>();
   const pending: [unknown, boolean][] = [[config, false]];
   const seen = new WeakMap<object, boolean>();
@@ -105,6 +103,17 @@ function mediaErrorMessage(value: unknown, config: Record<string, unknown>, dept
     .replace(/([?&][^=&#\s]+)=[^&#\s"'<>]*/g, "$1=••••••")
     .replace(/((?:api[_-]?key|secret|token|password|authorization|cookie)["']?\s*[:=]\s*["']?)[^\s"',;}&<>]+/gi, "$1••••••")
     .slice(0, 4000);
+}
+
+/** 把供应商的一次请求记进生成日志：地址去掉查询参数并遮盖凭据。 */
+function logResponse(log: TaskLog, input: Parameters<typeof fetch>[0], init: RequestInit | undefined, response: Response, ms: number, config: Record<string, unknown>) {
+  const request = input instanceof Request ? input : undefined;
+  let url = "";
+  try {
+    const parsed = new URL(request?.url ?? String(input));
+    url = maskSecrets(parsed.origin + parsed.pathname, config);
+  } catch { /* 地址无法解析时只记方法和状态码。 */ }
+  log.request((init?.method ?? request?.method ?? "GET").toUpperCase(), url, response, ms);
 }
 
 function parseTaskData(value: unknown, config: Record<string, unknown>): ProviderTaskData {
@@ -194,6 +203,18 @@ const terminalSchema = z.object({
   timeout: z.number().int().positive().optional(),
 });
 
+// ACT: Bun 的 signal/timeout 只结束直接子进程；Windows .cmd 垫片启动的孙进程会残留并占住输出管道，因此按进程树结束。
+// 非 Windows 平台要求子进程以 detached 启动，才能按进程组结束。
+export function stopProcessTree(child: Pick<Bun.Subprocess, "pid" | "exitCode" | "signalCode" | "kill">) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  if (process.platform === "win32") {
+    Bun.spawn([join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), "/PID", String(child.pid), "/T", "/F"], { stdio: ["ignore", "ignore", "ignore"], windowsHide: true });
+  } else {
+    try { process.kill(-child.pid, "SIGKILL"); }
+    catch { child.kill("SIGKILL"); }
+  }
+}
+
 async function runTerminal(command: unknown, options: unknown, signal?: AbortSignal, cwd?: string) {
   const input = terminalSchema.safeParse({ ...(options && typeof options === "object" ? options : {}), command });
   if (!input.success) throw new Error("terminal 参数无效：command 须为首项非空的字符串数组，cwd、stdin 及 env 的值须为字符串，timeout 须为正整数毫秒");
@@ -207,16 +228,7 @@ async function runTerminal(command: unknown, options: unknown, signal?: AbortSig
     stdout: "pipe", stderr: "pipe", windowsHide: true,
     detached: process.platform !== "win32",
   });
-  // ACT: Bun 的 signal/timeout 只结束直接子进程；Windows .cmd 垫片启动的孙进程会残留并占住输出管道，因此按进程树结束。
-  const stop = () => {
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    if (process.platform === "win32") {
-      Bun.spawn([join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), "/PID", String(child.pid), "/T", "/F"], { stdio: ["ignore", "ignore", "ignore"], windowsHide: true });
-    } else {
-      try { process.kill(-child.pid, "SIGKILL"); }
-      catch { child.kill("SIGKILL"); }
-    }
-  };
+  const stop = () => stopProcessTree(child);
   stopSignal.addEventListener("abort", stop, { once: true });
   const read = async (stream: ReadableStream<Uint8Array>) => {
     const reader = stream.getReader();
@@ -316,121 +328,38 @@ function usesTerminal(program: object) {
   return false;
 }
 
+// 供应商在 VM 里运行，导入模块在加载或调用时都会被拒绝：静态导入、带来源的再导出、动态 import()，
+// 以及 require(...)（含 require.resolve 等和 TS 的 import x = require()，VM 里没有 require）在解析时就找出来。
+// 只导入类型（import type、import { type A }）会被转译删掉，不算。
+// ACT: 只认直接写出的 require 调用；把 require 赋给别的变量再调用不会被识别，运行时仍会失败。
+function usesImports(program: object) {
+  const pending: object[] = [program];
+  while (pending.length) {
+    const node = pending.pop() as Record<string, unknown>;
+    const specifiers = Array.isArray(node.specifiers) ? node.specifiers as { importKind?: unknown; exportKind?: unknown }[] : [];
+    if (node.type === "ImportDeclaration" && node.importKind !== "type"
+      && (!specifiers.length || specifiers.some(item => item.importKind !== "type"))) return true;
+    if ((node.type === "ExportNamedDeclaration" || node.type === "ExportAllDeclaration") && node.source && node.exportKind !== "type"
+      && (node.type === "ExportAllDeclaration" || specifiers.some(item => item.exportKind !== "type"))) return true;
+    if (node.type === "Import" || node.type === "ImportExpression") return true;
+    if (node.type === "TSImportEqualsDeclaration" && node.importKind !== "type"
+      && (node.moduleReference as { type?: unknown } | null)?.type === "TSExternalModuleReference") return true;
+    if (node.type === "CallExpression" || node.type === "OptionalCallExpression") {
+      const callee = node.callee as { type?: unknown; name?: unknown; object?: { type?: unknown; name?: unknown } } | null;
+      const target = callee?.type === "MemberExpression" || callee?.type === "OptionalMemberExpression" ? callee.object : callee;
+      if (target?.type === "Identifier" && target.name === "require") return true;
+    }
+    for (const [key, value] of Object.entries(node)) if (key !== "loc" && value && typeof value === "object") pending.push(value);
+  }
+  return false;
+}
+
 function requireTerminalConfirmation(label: string): never {
   throw Object.assign(new Error(t`供应商“${label}”包含调用本机命令行（终端）的代码`), { status: 428, code: "PROVIDER_TERMINAL_CONFIRM" });
 }
 
-const httpUrlSchema = z.url({ protocol: /^https?$/ }).refine(value => {
-  const url = new URL(value);
-  return !url.username && !url.password && !url.search && !url.hash;
-}, "请填写不含查询参数或凭据的 HTTP/HTTPS 地址");
-
-const protocolProviderSchema = z.strictObject({
-  kind: z.literal("protocol"),
-  id: providerIdSchema,
-  label: z.string().trim().min(1).max(200),
-  icon: z.string().optional(),
-  version: z.string().trim().min(1).optional(),
-  readme: z.string().optional(),
-  modelsUrl: httpUrlSchema.optional(),
-  connectionId: connectionIdSchema.optional(),
-  defaultApiUrl: httpUrlSchema.optional(),
-  fallbackUrls: z.array(httpUrlSchema).max(5).optional(),
-  timeoutMs: z.number().int().min(2000).max(180_000).optional(),
-  maxRetries: z.number().int().min(0).max(5).optional(),
-  protocols: z.strictObject({
-    image: z.string().min(1).optional(),
-    video: z.string().min(1).optional(),
-    audio: z.string().min(1).optional(),
-  }),
-  rules: providerRulesSchema.optional(),
-  models: mediaModelsSchema.default([]),
-});
-
-function buildDefaultProtocolRules(def: z.infer<typeof protocolProviderSchema>) {
-  if (Array.isArray(def.rules) && def.rules.length) return def.rules;
-  if (def.connectionId) return [];
-  const defaultUrl = def.defaultApiUrl ?? "";
-  return [
-    {
-      type: "input",
-      field: "apiUrl",
-      title: "API 地址",
-      value: defaultUrl,
-      props: { placeholder: defaultUrl || "https://api.example.com/v1" },
-      validate: [{ required: true, message: "请填写 API 地址", trigger: "blur" }],
-    },
-    {
-      type: "input",
-      field: "apiKey",
-      title: "API Key",
-      value: "",
-      props: { type: "password", showPassword: true, autocomplete: "off" },
-      validate: [{ required: true, message: "请填写 API Key", trigger: "blur" }],
-    },
-  ];
-}
-
-function tryParseProtocolProvider(source: string): ProtocolProviderDefinition | undefined {
-  if (!source.trimStart().startsWith("{")) return undefined;
-  let json: unknown;
-  try { json = JSON.parse(source); }
-  catch (err) {
-    invalid(t`协议供应商 JSON 格式错误：${err instanceof Error ? err.message : String(err)}`);
-  }
-  const checked = protocolProviderSchema.safeParse(json, validationOptions());
-  if (!checked.success) {
-    invalid(t`协议供应商配置无效：${checked.error.issues.map(issue => translateMessage(issue.message)).join("; ")}`);
-  }
-  const def = checked.data;
-  for (const mediaType of ["image", "video", "audio"] as const) {
-    const adapterId = def.protocols[mediaType];
-    if (!adapterId) continue;
-    const adapter = getMediaAdapter(adapterId);
-    if (!adapter) invalid(t`未知的媒体协议适配器：${adapterId}`);
-    if (adapter.mediaType !== mediaType) invalid(t`协议 ${adapterId} 仅支持 ${adapter.mediaType}，不能用于 ${mediaType}`);
-  }
-  if (!def.protocols.image && !def.protocols.video && !def.protocols.audio) {
-    invalid("协议供应商请至少启用一种媒体协议（图片、视频或音频）");
-  }
-  return {
-    ...def,
-    rules: buildDefaultProtocolRules(def),
-  };
-}
-
-function parseProvider(source: string, accountLanguage = false, textOnly = false) {
+function parseProvider(source: string, accountLanguage = false) {
   if (Buffer.byteLength(source, "utf8") > 2 * 1024 * 1024) invalid("供应商文件不能超过 2 MB");
-  const protocolConfig = !accountLanguage ? tryParseProtocolProvider(source) : undefined;
-  if (protocolConfig) {
-    const imageAdapter = protocolConfig.protocols.image ? getMediaAdapter(protocolConfig.protocols.image) : undefined;
-    const videoAdapter = protocolConfig.protocols.video ? getMediaAdapter(protocolConfig.protocols.video) : undefined;
-    const audioAdapter = protocolConfig.protocols.audio ? getMediaAdapter(protocolConfig.protocols.audio) : undefined;
-    return {
-      kind: "protocol" as const,
-      protocolConfig,
-      id: protocolConfig.id,
-      label: protocolConfig.label,
-      icon: protocolConfig.icon,
-      version: protocolConfig.version,
-      readme: protocolConfig.readme,
-      modelsUrl: protocolConfig.modelsUrl,
-      rules: protocolConfig.rules,
-      models: protocolConfig.models,
-      capabilities: {
-        image: Boolean(imageAdapter?.generateImage),
-        video: Boolean(videoAdapter?.generateVideo),
-        audio: Boolean(audioAdapter?.generateAudio),
-        resume: Boolean(imageAdapter?.supportsResume || videoAdapter?.supportsResume || audioAdapter?.supportsResume),
-      },
-      supportsPrice: false,
-      supportsBalance: false,
-      terminal: false,
-      value: () => undefined,
-      modelProperty: undefined,
-      object: undefined,
-    };
-  }
   let module: ReturnType<typeof parse>;
   try { module = parse(source, { sourceType: "module", plugins: ["typescript"] }); }
   catch (err) { return invalid(t`供应商 TypeScript 语法错误：${err instanceof Error ? err.message : String(err)}`); }
@@ -444,7 +373,7 @@ function parseProvider(source: string, accountLanguage = false, textOnly = false
         : target.computed && target.property.type === "StringLiteral" ? target.property.value : "";
       return ["vendor", "textRequest", "imageRequest", "videoRequest", "ttsRequest"].includes(name);
     });
-    if (legacy) invalid("检测到旧版 hjtv 供应商 TS，无法在 hjtv 2.0 中使用。请在「添加自定义媒体供应商」中点击「一键复制提示词」，结合旧代码和接口资料重新生成新版代码后再导入。");
+    if (legacy) invalid("检测到旧版 Toonflow 供应商 TS，无法在 Toonflow 2.0 中使用。请在「添加自定义媒体供应商」中点击「一键复制提示词」，结合旧代码和接口资料重新生成新版代码后再导入。");
     invalid("供应商须通过 export default 导出对象");
   }
   const object = unwrap(exported.declaration as Expression);
@@ -482,55 +411,30 @@ function parseProvider(source: string, accountLanguage = false, textOnly = false
     const url = new URL(value);
     return !url.username && !url.password && !url.hash;
   }).safeParse(modelsUrl).success) invalid("模型列表地址须为不含凭据或片段的 HTTP URL");
-  const rawModels = value("models");
-  const modelInput = textOnly && rawModels !== undefined
-    ? Array.isArray(rawModels)
-      ? rawModels.map(model => model && typeof model === "object" && !Array.isArray(model) && !("type" in model) ? { ...model, type: "text" } : model)
-      : rawModels
-    : rawModels ?? [];
-  const models = mediaModelsSchema.safeParse(modelInput, validationOptions());
+  const models = mediaModelsSchema.safeParse(value("models") ?? [], validationOptions());
   if (!models.success) invalid(models.error.issues.map(issue => translateMessage(issue.message)).join("; "));
   const rules = providerRulesSchema.safeParse(value("rules") ?? []);
   if (!rules.success) invalid("供应商 rules 必须为表单配置对象数组");
-  const capabilities = {
-    image: entries.has("generateImage"),
-    video: entries.has("generateVideo"),
-    audio: entries.has("generateAudio"),
-    resume: entries.has("resumeTask"),
-  };
-  return { kind: "script" as const, protocolConfig: undefined, object, value, modelProperty: entries.get("models"), id: id as string, label, icon, version: version?.trim(), readme, modelsUrl: modelsUrl as string | undefined, rules: rules.data, models: models.data,
-    capabilities, supportsPrice: entries.has("getPrice"), supportsBalance: entries.has("getBalance"), terminal: usesTerminal(module.program) };
+  return { object, value, modelProperty: entries.get("models"), id: id as string, label, icon, version: version?.trim(), readme, modelsUrl: modelsUrl as string | undefined, rules: rules.data, models: models.data,
+    supportsPrice: entries.has("getPrice"), supportsBalance: entries.has("getBalance"), terminal: usesTerminal(module.program), imports: usesImports(module.program) };
 }
 
-function metadata(fileName: string, source: string) {
-  const parsed = parseProvider(source);
-  const { kind, protocolConfig, id, label, icon, version, readme, modelsUrl, rules, models, capabilities, supportsPrice, supportsBalance, terminal } = parsed;
-  const expectedFile = kind === "protocol" ? `${id}.json` : `${id}.ts`;
-  if (fileName !== expectedFile) invalid("供应商 ID 与文件名不一致");
-  return {
-    fileName, id, label, icon, version, readme, modelsUrl, rules, models, capabilities,
-    kind,
-    ...(protocolConfig ? {
-      protocols: protocolConfig.protocols,
-      connectionId: protocolConfig.connectionId,
-      defaultApiUrl: protocolConfig.defaultApiUrl,
-      fallbackUrls: protocolConfig.fallbackUrls,
-      timeoutMs: protocolConfig.timeoutMs,
-      maxRetries: protocolConfig.maxRetries,
-    } : {}),
-    supportsPrice, supportsBalance, terminal, revision: createHash("sha256").update(source).digest("hex"), loadError: "",
-  };
+// saving：安装、保存和解析供应商时为 true，导入了模块就拦下并说明原因；读取已保存的代码不拦，旧代码仍能打开修改。
+function metadata(fileName: string | undefined, source: string, saving = false) {
+  const { id, label, icon, version, readme, modelsUrl, rules, models, supportsPrice, supportsBalance, terminal, imports } = parseProvider(source);
+  const expectedName = `${id}.ts`;
+  if (fileName !== undefined && fileName !== expectedName) invalid("供应商 ID 与文件名不一致");
+  if (saving && imports) invalid("供应商不能导入模块，请使用 this.tool 中的宿主工具");
+  return { fileName: expectedName, id, label, icon, version, readme, modelsUrl, rules, models,
+    supportsPrice, supportsBalance, terminal, revision: createHash("sha256").update(source).digest("hex"), loadError: "" };
 }
 
-export function validateMediaProviderSource(source: string) {
-  const parsed = parseProvider(source);
-  const expectedFile = parsed.kind === "protocol" ? `${parsed.id}.json` : `${parsed.id}.ts`;
-  return metadata(expectedFile, source);
+export function validateMediaProviderSource(source: string, saving = false) {
+  return metadata(undefined, source, saving);
 }
 
 export function validateTextProviderSource(source: string) {
-  const parsed = parseProvider(source, false, true);
-  if (parsed.kind !== "script") invalid("文本供应商请使用标准配置脚本");
+  const parsed = parseProvider(source);
   if (parsed.models.some(model => model.type !== "text")) invalid("文本供应商只能包含文本模型");
   const checked = providerSchema.safeParse({
     apiUrl: parsed.value("apiUrl"), protocol: parsed.value("protocol"), apiKey: "",
@@ -548,12 +452,7 @@ export function validateTextProviderSource(source: string) {
 export function replaceMediaProviderModels(source: string, models: z.infer<typeof mediaModelsSchema>) {
   const checked = mediaModelsSchema.safeParse(models, validationOptions());
   if (!checked.success) invalid(checked.error.issues.map(issue => translateMessage(issue.message)).join("; "));
-  const protocolConfig = tryParseProtocolProvider(source);
-  if (protocolConfig) {
-    return `${JSON.stringify({ ...protocolConfig, models: checked.data }, null, 2)}\n`;
-  }
   const { object, modelProperty } = parseProvider(source);
-  if (!object) invalid("无法更新供应商模型配置");
   const newline = source.includes("\r\n") ? "\r\n" : "\n";
   const formatted = JSON.stringify(checked.data, null, 2).replace(/\n/g, `${newline}  `);
   const start = modelProperty?.type === "ObjectProperty" ? modelProperty.value.start! : object.start! + 1;
@@ -576,33 +475,28 @@ async function directory(create = false) {
 
 async function readProvider(path: string, fileName: string) {
   if (!mediaProviderFileSchema.safeParse(fileName).success) invalid("供应商文件名无效");
-  const { id } = getMediaProviderFileParts(fileName);
   const file = join(path, fileName);
   const info = await lstat(file);
   if (info.isSymbolicLink() || !info.isFile()) invalid("供应商文件不能是符号链接或目录", 403);
   if (info.size > 2 * 1024 * 1024) invalid("供应商文件不能超过 2 MB");
   const source = await readFile(file, "utf8");
-  return { fileName, id, source, revision: createHash("sha256").update(source).digest("hex") };
+  return { fileName, id: fileName.slice(0, -3), source, revision: createHash("sha256").update(source).digest("hex") };
 }
 
 export async function getMediaProvider(id: string) {
   if (!providerIdSchema.safeParse(id).success) invalid("供应商 ID 无效");
   const path = await directory();
   if (!path) invalid("请先在媒体模型设置中添加供应商", 404);
-  for (const candidate of [`${id}.json`, `${id}.ts`]) {
-    try {
-      const current = await readProvider(path, candidate);
-      return { ...metadata(current.fileName, current.source), source: current.source };
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
-  }
-  invalid("请先在媒体模型设置中添加供应商", 404);
+  const current = await readProvider(path, `${id}.ts`).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") invalid("请先在媒体模型设置中添加供应商", 404);
+    throw error;
+  });
+  return { ...metadata(current.fileName, current.source), source: current.source };
 }
 
 export async function getMediaProviderSource(fileName: string) {
   if (!mediaProviderFileSchema.safeParse(fileName).success) invalid("供应商文件名无效");
-  if (fileName.toLowerCase() === "toonflow.ts") invalid("hjtv 供应商由账号与余额管理，请在账号页刷新");
+  if (fileName.toLowerCase() === "toonflow.ts") invalid("Toonflow 供应商由账号与余额管理，请在账号页刷新");
   const path = await directory();
   if (!path) invalid("供应商文件不存在", 404);
   return readProvider(path, fileName).catch((error: NodeJS.ErrnoException) => {
@@ -617,30 +511,25 @@ export async function listMediaProviders() {
   const files = await readdir(path, { withFileTypes: true });
   return Promise.all(files.filter(file => file.isFile() && mediaProviderFileSchema.safeParse(file.name).success)
     .sort((left, right) => left.name.localeCompare(right.name)).map(async file => {
-      const { id } = getMediaProviderFileParts(file.name);
-      let current = { fileName: file.name, id, source: "", revision: "" };
+      let current = { fileName: file.name, id: file.name.slice(0, -3), source: "", revision: "" };
       try {
         current = await readProvider(path, file.name);
         return metadata(current.fileName, current.source);
       } catch (error) {
         // ACT: 元数据损坏不影响其他供应商；仍保留原文版本，允许用户明确删除。
         const { source, ...file } = current;
-        return { ...file, label: current.id, version: "", readme: "", rules: [], models: [], capabilities: { image: false, video: false, audio: false, resume: false }, loadError: translateMessage(error instanceof Error ? error.message : "供应商文件无法读取") };
+        return { ...file, label: current.id, version: "", readme: "", rules: [], models: [], loadError: translateMessage(error instanceof Error ? error.message : "供应商文件无法读取") };
       }
     }));
 }
 
 export async function addMediaProvider(source: string, signal?: AbortSignal, allowTerminal = false) {
   signal?.throwIfAborted();
-  const result = validateMediaProviderSource(source);
-  if (result.id.toLowerCase() === "toonflow") invalid("hjtv 供应商由账号与余额管理，请登录后刷新");
+  const result = validateMediaProviderSource(source, true);
+  if (result.id.toLowerCase() === "toonflow") invalid("Toonflow 供应商由账号与余额管理，请登录后刷新");
   if (result.terminal && !allowTerminal) requireTerminalConfirmation(result.label);
-  const { fileName, id } = result;
-  const folder = (await directory(true))!;
-  const otherExtFile = fileName.endsWith(".json") ? `${id}.ts` : `${id}.json`;
-  const siblingExists = await lstat(join(folder, otherExtFile)).then(() => true, () => false);
-  if (siblingExists) invalid(t`媒体供应商“${result.label}”已安装，请在「设置 → 媒体模型」中编辑，或先删除后重新安装。`, 409);
-  const path = join(folder, fileName);
+  const { fileName } = result;
+  const path = join((await directory(true))!, fileName);
   const release = lockWorkspaceFiles([path]);
   try {
     signal?.throwIfAborted();
@@ -703,7 +592,7 @@ export async function installAccountProvider(sources: ProviderSources, token: st
 
 export async function saveMediaProvider(fileName: string, content: string | z.infer<typeof mediaModelsSchema>, revision: string, expectedApiKey?: string, allowTerminal = false) {
   if (!mediaProviderFileSchema.safeParse(fileName).success) invalid("供应商文件名无效");
-  if (fileName.toLowerCase() === "toonflow.ts") invalid("hjtv 供应商由账号与余额管理，请在账号页刷新");
+  if (fileName.toLowerCase() === "toonflow.ts") invalid("Toonflow 供应商由账号与余额管理，请在账号页刷新");
   const path = await directory();
   if (!path) invalid("供应商文件不存在", 404);
   const release = lockWorkspaceFiles([join(path, fileName)]);
@@ -711,7 +600,7 @@ export async function saveMediaProvider(fileName: string, content: string | z.in
     const current = await readProvider(path, fileName);
     if (current.revision !== revision) invalid("供应商文件已被修改，请刷新页面后再编辑", 409);
     const source = typeof content === "string" ? content : replaceMediaProviderModels(current.source, content);
-    const result = metadata(fileName, source);
+    const result = metadata(fileName, source, true);
     // 已安装文件损坏时按未确认处理，修复保存仍需确认命令行调用。
     const confirmed = allowTerminal || (() => { try { return parseProvider(current.source).terminal; } catch { return false; } })();
     if (result.terminal && !confirmed) requireTerminalConfirmation(result.label);
@@ -726,100 +615,19 @@ function getMediaProviderApiKey(id: string) {
   return typeof value === "string" ? value.trim().replace(/^Bearer(?:\s+|$)/i, "").trim() : "";
 }
 
-async function resolveGatewayProviderConfig(
-  meta: {
-    connectionId?: string;
-    defaultApiUrl?: string;
-    fallbackUrls?: string[];
-    timeoutMs?: number;
-    maxRetries?: number;
-    rules?: Record<string, unknown>[];
-  },
-  overrideConfig: Record<string, unknown> = {},
-) {
-  const rules = Array.isArray(meta.rules) ? meta.rules : [];
-  const ruleDefaults = Object.fromEntries(rules.map(rule => [String(rule.field ?? ""), rule.value]).filter(([key]) => Boolean(key)));
-  const cleanOverride = Object.fromEntries(
-    Object.entries(overrideConfig).filter(([, v]) => v !== undefined && (typeof v !== "string" || v.trim() !== "")),
-  );
-  const connectionId = (typeof cleanOverride.connectionId === "string" && cleanOverride.connectionId) || meta.connectionId;
-  const connection = connectionId ? await getConnection(connectionId).catch(() => undefined) : undefined;
-  const mergedFallbacks = [
-    ...(Array.isArray(cleanOverride.fallbackUrls) ? cleanOverride.fallbackUrls.filter((u): u is string => typeof u === "string") : []),
-    ...(meta.fallbackUrls ?? []),
-    ...(connection?.fallbackUrls ?? []),
-  ];
-  const merged: Record<string, unknown> = {
-    ...ruleDefaults,
-    ...(connection ? {
-      apiUrl: connection.apiUrl,
-      apiKey: connection.apiKey,
-      ...(connection.headers ? { headers: connection.headers } : {}),
-      ...(connection.timeoutMs !== undefined ? { timeoutMs: connection.timeoutMs } : {}),
-      ...(connection.maxRetries !== undefined ? { maxRetries: connection.maxRetries } : {}),
-    } : {}),
-    ...(meta.defaultApiUrl && !ruleDefaults.apiUrl ? { apiUrl: meta.defaultApiUrl } : {}),
-    ...(meta.timeoutMs !== undefined ? { timeoutMs: meta.timeoutMs } : {}),
-    ...(meta.maxRetries !== undefined ? { maxRetries: meta.maxRetries } : {}),
-    ...cleanOverride,
-  };
-  if (mergedFallbacks.length) {
-    merged.fallbackUrls = [...new Set(mergedFallbacks)];
-  }
-  return { config: merged, connection, connectionId };
-}
-
-function buildModelsProbeUrls(modelsUrl: string | undefined, apiUrl: string, fallbackUrls: string[]) {
-  if (modelsUrl?.trim()) return [modelsUrl.trim()];
-  const bases = buildCandidateBaseUrls(apiUrl, fallbackUrls);
-  const urls: string[] = [];
-  for (const base of bases) {
-    urls.push(`${base}/models`);
-    try {
-      const pathname = new URL(base).pathname.replace(/\/+$/, "");
-      if (!pathname || pathname === "/") urls.push(`${base}/v1/models`);
-    } catch {}
-  }
-  return [...new Set(urls)];
-}
-
-function extractRemoteModelItems(payload: unknown): Array<Record<string, unknown>> {
-  if (Array.isArray(payload)) {
-    return payload.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"));
-  }
-  if (!payload || typeof payload !== "object") return [];
-  const obj = payload as Record<string, unknown>;
-  const list = Array.isArray(obj.data) ? obj.data : Array.isArray(obj.models) ? obj.models : [];
-  return list.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"));
-}
-
 export async function refreshMediaProviderModels(fileName: string, revision: string) {
   if (!mediaProviderFileSchema.safeParse(fileName).success) invalid("供应商文件名无效");
-  if (fileName.toLowerCase() === "toonflow.ts") invalid("hjtv 供应商由账号与余额管理，请在账号页刷新");
-  const { id: providerId } = getMediaProviderFileParts(fileName);
-  const provider = await getMediaProvider(providerId);
+  if (fileName.toLowerCase() === "toonflow.ts") invalid("Toonflow 供应商由账号与余额管理，请在账号页刷新");
+  const provider = await getMediaProvider(fileName.slice(0, -3));
   if (revision !== provider.revision) invalid("供应商文件已被修改，请刷新页面后再获取", 409);
-  const storedRaw = conf.get(`settings.mediaProviderConfigs.${provider.id}`);
-  const storedConfig = storedRaw && typeof storedRaw === "object" && !Array.isArray(storedRaw) ? storedRaw as Record<string, unknown> : {};
-  const { config: mergedConfig } = await resolveGatewayProviderConfig(provider, storedConfig);
-  const apiUrl = typeof mergedConfig.apiUrl === "string" ? mergedConfig.apiUrl.trim() : "";
-  const fallbackUrls = Array.isArray(mergedConfig.fallbackUrls) ? mergedConfig.fallbackUrls.filter((u): u is string => typeof u === "string") : [];
-  const probeUrls = buildModelsProbeUrls(provider.modelsUrl, apiUrl, fallbackUrls);
-  if (!probeUrls.length) invalid("供应商未配置 modelsUrl 或 API 地址");
-  const apiKey = typeof mergedConfig.apiKey === "string" ? mergedConfig.apiKey.trim().replace(/^Bearer(?:\s+|$)/i, "").trim() : "";
-  const extraHeaders = mergedConfig.headers && typeof mergedConfig.headers === "object" && !Array.isArray(mergedConfig.headers)
-    ? Object.fromEntries(Object.entries(mergedConfig.headers).filter(([, v]) => typeof v === "string")) as Record<string, string>
-    : {};
-  const { response } = await gatewayFetch(probeUrls, "", {
-    headers: { Accept: "application/json", ...extraHeaders, ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
-    redirect: "error",
-  }, {
-    timeoutMs: typeof mergedConfig.timeoutMs === "number" ? mergedConfig.timeoutMs : 30000,
-    maxRetries: typeof mergedConfig.maxRetries === "number" ? mergedConfig.maxRetries : 2,
-    idempotent: true,
+  if (!provider.modelsUrl) invalid("供应商未配置 modelsUrl");
+  const apiKey = getMediaProviderApiKey(provider.id);
+  const modelsUrl = new URL(provider.modelsUrl);
+  const response = await fetch(modelsUrl, {
+    headers: { Accept: "application/json", ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
+    signal: AbortSignal.timeout(30000), redirect: "error",
   });
   if (!response.ok) throw new Error(t`获取媒体模型列表失败（HTTP ${response.status}）`);
-  const parsedUrl = new URL(probeUrls[0]!);
   const result = z.object({ data: z.array(mediaModelsSchema.element.partial({ label: true, type: true }).extend({
     modelInfo: z.object({
       mode: z.array(z.union([z.string().min(1), z.array(z.string().min(1))])).optional(),
@@ -834,281 +642,26 @@ export async function refreshMediaProviderModels(fileName: string, revision: str
     }).catchall(z.json()).optional(),
   })).max(2000) }).parse(await response.json());
   if (!result.data.length) throw new Error("未获取到媒体模型，保留原有列表");
-  const requestedType = z.enum(["text", "image", "video", "audio"]).safeParse(parsedUrl.searchParams.get("type"));
+  const requestedType = z.enum(["text", "image", "video", "audio"]).safeParse(modelsUrl.searchParams.get("type"));
   const models = result.data.map(({ modelInfo, ...model }) => {
     const id = model.id.trim();
     const previous = provider.models.find(item => item.id === id);
-    const inferred = inferMediaModelType(id, model.type);
-    const type = model.type ?? (requestedType.success ? requestedType.data : previous?.type ?? (inferred !== "text" ? inferred : undefined));
+    const type = model.type ?? (requestedType.success ? requestedType.data : previous?.type);
     if (!type) invalid(t`模型 ${id} 缺少 type，请在返回数据或 modelsUrl 的 type 参数中指定`);
     if (requestedType.success && type !== requestedType.data) invalid(t`模型 ${id} 的 type 与请求类型不一致`);
-    const label = model.label ?? previous?.label
-      ?? (typeof model.display_name === "string" ? model.display_name : typeof model.displayName === "string" ? model.displayName : id);
-    const baseDefaults = previous || modelInfo ? {} : buildDefaultMediaModel({ id, label, type });
-    const merged = { ...baseDefaults, ...previous, ...model, ...modelInfo, id, label, type };
+    // ACT: modelInfo 覆盖已有能力；缺省字段沿用同名配置，新模型不猜测生成能力。
+    const merged = { ...previous, ...model, ...modelInfo, id, label: model.label ?? previous?.label
+      ?? (typeof model.display_name === "string" ? model.display_name : typeof model.displayName === "string" ? model.displayName : id), type };
     Reflect.deleteProperty(merged, "modelInfo");
     return merged;
   });
   const types = new Set(models.map(model => model.type));
-  const mergedList = [...provider.models.filter(model => !types.has(model.type)), ...models] as z.infer<typeof mediaModelsSchema>;
-  return saveMediaProvider(fileName, mergedList, provider.revision, apiKey);
-}
-
-export async function discoverMediaProviderModels(
-  input: {
-    fileName?: string;
-    source?: string;
-    config?: Record<string, unknown>;
-    apiUrl?: string;
-    apiKey?: string;
-    modelsUrl?: string;
-    fallbackUrls?: string[];
-    headers?: Record<string, string>;
-    connectionId?: string;
-  },
-  signal?: AbortSignal,
-) {
-  let meta: ReturnType<typeof metadata> | undefined;
-  let storedConfig: Record<string, unknown> = {};
-  if (input.fileName) {
-    if (!mediaProviderFileSchema.safeParse(input.fileName).success) invalid("供应商文件名无效");
-    const folder = await directory();
-    if (!folder) invalid("供应商文件不存在", 404);
-    const current = await readProvider(folder, input.fileName).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") invalid("供应商文件不存在", 404);
-      throw error;
-    });
-    meta = metadata(input.fileName, current.source);
-    const storedRaw = conf.get(`settings.mediaProviderConfigs.${meta.id}`);
-    if (storedRaw && typeof storedRaw === "object" && !Array.isArray(storedRaw)) {
-      storedConfig = storedRaw as Record<string, unknown>;
-    }
-  } else if (input.source) {
-    meta = validateMediaProviderSource(input.source);
-    if (input.config && typeof input.config === "object" && !Array.isArray(input.config)) storedConfig = input.config;
-  }
-  const { config: mergedConfig } = await resolveGatewayProviderConfig(
-    meta ?? {},
-    {
-      ...storedConfig,
-      ...(input.connectionId ? { connectionId: input.connectionId } : {}),
-      ...(input.apiUrl?.trim() ? { apiUrl: input.apiUrl.trim() } : {}),
-      ...(input.apiKey?.trim() ? { apiKey: input.apiKey.trim() } : {}),
-      ...(input.fallbackUrls?.length ? { fallbackUrls: input.fallbackUrls } : {}),
-      ...(input.headers ? { headers: input.headers } : {}),
-    },
-  );
-  const apiUrl = typeof mergedConfig.apiUrl === "string" ? mergedConfig.apiUrl.trim() : "";
-  const fallbackUrls = Array.isArray(mergedConfig.fallbackUrls)
-    ? mergedConfig.fallbackUrls.filter((u): u is string => typeof u === "string")
-    : [];
-  const configuredModelsUrl = typeof storedConfig.modelsUrl === "string" ? storedConfig.modelsUrl.trim() : "";
-  const probeUrls = buildModelsProbeUrls(input.modelsUrl?.trim() || meta?.modelsUrl || configuredModelsUrl, apiUrl, fallbackUrls);
-  if (!probeUrls.length) invalid("请先填写 API 地址、选择连接渠道或配置 modelsUrl");
-  const apiKey = typeof mergedConfig.apiKey === "string" ? mergedConfig.apiKey.trim().replace(/^Bearer(?:\s+|$)/i, "").trim() : "";
-  const extraHeaders = mergedConfig.headers && typeof mergedConfig.headers === "object" && !Array.isArray(mergedConfig.headers)
-    ? Object.fromEntries(Object.entries(mergedConfig.headers).filter(([, v]) => typeof v === "string")) as Record<string, string>
-    : {};
-
-  const { response, url } = await gatewayFetch(probeUrls, "", {
-    headers: { Accept: "application/json", ...extraHeaders, ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
-    redirect: "error",
-  }, {
-    timeoutMs: typeof mergedConfig.timeoutMs === "number" ? mergedConfig.timeoutMs : 20000,
-    maxRetries: typeof mergedConfig.maxRetries === "number" ? mergedConfig.maxRetries : 1,
-    idempotent: true,
-    signal,
-  });
-  const text = await response.text();
-  if (response.status === 401 || response.status === 403) {
-    invalid(`鉴权失败（HTTP ${response.status}），请检查 API Key`, response.status);
-  }
-  if (!response.ok) {
-    const errDetail = mediaErrorMessage(text, mergedConfig) || `HTTP ${response.status}`;
-    invalid(`获取模型列表失败：${errDetail}`, response.status >= 400 && response.status < 600 ? response.status : 502);
-  }
-  let parsedJson: unknown;
-  try { parsedJson = JSON.parse(text); }
-  catch { invalid("远端返回的模型列表不是有效的 JSON", 502); }
-
-  const rawItems = extractRemoteModelItems(parsedJson);
-  const existingMap = new Map((meta?.models ?? []).map(model => [model.id, model]));
-  const requestedType = z.enum(["text", "image", "video", "audio"]).safeParse(new URL(url).searchParams.get("type"));
-
-  const seen = new Set<string>();
-  const discovered = rawItems.flatMap(item => {
-    const id = typeof item.id === "string" ? item.id.trim() : "";
-    if (!id || seen.has(id)) return [];
-    seen.add(id);
-    const existing = existingMap.get(id);
-    const rawInfo = item.modelInfo && typeof item.modelInfo === "object" && !Array.isArray(item.modelInfo)
-      ? item.modelInfo as Record<string, unknown>
-      : undefined;
-    const rawLabel = typeof item.label === "string" && item.label.trim() ? item.label.trim()
-      : typeof item.display_name === "string" && item.display_name.trim() ? item.display_name.trim()
-        : typeof item.displayName === "string" && item.displayName.trim() ? item.displayName.trim()
-          : existing?.label ?? id;
-    const inferredType = existing?.type
-      ?? (requestedType.success ? requestedType.data : inferMediaModelType(id, item.type));
-    const model = buildDefaultMediaModel({
-      id,
-      label: rawLabel,
-      type: inferredType,
-      modelInfo: { ...(existing ?? {}), ...(rawInfo ?? {}) },
-    });
-    return [{
-      id,
-      label: model.label,
-      type: model.type,
-      existing: existingMap.has(id),
-      likelyMedia: inferredType !== "text",
-      model,
-    }];
-  });
-
-  return {
-    probeUrl: url,
-    remoteCount: discovered.length,
-    models: discovered,
-  };
-}
-
-export async function testMediaProviderConnection(fileName: string, signal?: AbortSignal) {
-  if (!mediaProviderFileSchema.safeParse(fileName).success) invalid("供应商文件名无效");
-  const path = await directory();
-  if (!path) invalid("供应商文件不存在", 404);
-  const current = await readProvider(path, fileName).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") invalid("供应商文件不存在", 404);
-    throw error;
-  });
-  const meta = metadata(fileName, current.source);
-  const storedRaw = conf.get(`settings.mediaProviderConfigs.${meta.id}`);
-  const storedConfig = storedRaw && typeof storedRaw === "object" && !Array.isArray(storedRaw) ? storedRaw as Record<string, unknown> : {};
-  const { config: mergedConfig, connection, connectionId } = await resolveGatewayProviderConfig(meta, storedConfig);
-
-  await loadMediaProviderSource(current.source, mergedConfig, signal);
-
-  const missingFields = meta.rules.filter(rule => {
-    const field = typeof rule.field === "string" ? rule.field : "";
-    if (!field) return false;
-    const validateList = Array.isArray(rule.validate) ? rule.validate : [];
-    const isRequired = validateList.some(item => item && typeof item === "object" && (item as Record<string, unknown>).required === true);
-    if (!isRequired) return false;
-    const val = mergedConfig[field];
-    return val === undefined || val === null || (typeof val === "string" && !val.trim());
-  }).map(rule => (typeof rule.title === "string" && rule.title) || String(rule.field));
-
-  if (connectionId && !connection && (!mergedConfig.apiUrl || !mergedConfig.apiKey)) {
-    missingFields.push(`连接渠道(${connectionId})`);
-  }
-
-  const unimplementedTypes = [...new Set(
-    meta.models.map(item => item.type).filter((type): type is "image" | "video" | "audio" => type !== "text" && !meta.capabilities[type]),
-  )];
-
-  if (missingFields.length) {
-    return {
-      ok: false,
-      latencyMs: 0,
-      capabilities: meta.capabilities,
-      unimplementedTypes,
-      matchedModels: [] as string[],
-      missingModels: meta.models.map(m => m.id),
-      message: `缺少必填配置：${missingFields.join("、")}`,
-    };
-  }
-
-  const rawApiUrl = typeof mergedConfig.apiUrl === "string" ? mergedConfig.apiUrl.trim() : "";
-  const fallbackUrls = Array.isArray(mergedConfig.fallbackUrls) ? mergedConfig.fallbackUrls.filter((u): u is string => typeof u === "string") : [];
-  const probeUrls = buildModelsProbeUrls(meta.modelsUrl, rawApiUrl, fallbackUrls);
-  const apiKey = typeof mergedConfig.apiKey === "string" ? mergedConfig.apiKey.trim().replace(/^Bearer\s+/i, "").trim() : "";
-  const extraHeaders = mergedConfig.headers && typeof mergedConfig.headers === "object" && !Array.isArray(mergedConfig.headers)
-    ? Object.fromEntries(Object.entries(mergedConfig.headers).filter(([, v]) => typeof v === "string")) as Record<string, string>
-    : {};
-  if (!probeUrls.length) {
-    return {
-      ok: unimplementedTypes.length === 0,
-      latencyMs: 0,
-      capabilities: meta.capabilities,
-      unimplementedTypes,
-      matchedModels: [] as string[],
-      missingModels: [] as string[],
-      message: unimplementedTypes.length
-        ? `配置加载通过，但模型类型 ${unimplementedTypes.join("、")} 尚未实现对应生成方法`
-        : "配置与源码校验通过（未提供可探测的 API 地址）",
-    };
-  }
-
-  const startedAt = Date.now();
-  const { response } = await gatewayFetch(probeUrls, "", {
-    headers: { Accept: "application/json", ...extraHeaders, ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
-    redirect: "error",
-  }, {
-    timeoutMs: typeof mergedConfig.timeoutMs === "number" ? mergedConfig.timeoutMs : 15000,
-    maxRetries: typeof mergedConfig.maxRetries === "number" ? mergedConfig.maxRetries : 1,
-    idempotent: true,
-    signal,
-  });
-  const latencyMs = Date.now() - startedAt;
-  const text = await response.text();
-  if (response.status === 401 || response.status === 403) {
-    throw new Error(`鉴权失败（HTTP ${response.status}），请检查媒体供应商的 API Key`);
-  }
-  if (response.status === 404 || response.status === 405 || response.status === 501) {
-    return {
-      ok: unimplementedTypes.length === 0,
-      latencyMs,
-      httpStatus: response.status,
-      capabilities: meta.capabilities,
-      unimplementedTypes,
-      matchedModels: [] as string[],
-      missingModels: [] as string[],
-      message: unimplementedTypes.length
-        ? `配置加载通过（远端未开放 /models，HTTP ${response.status}），注意类型 ${unimplementedTypes.join("、")} 尚未实现生成方法`
-        : `配置通过，远端接口可连接（未开放 /models 列表，HTTP ${response.status}）`,
-    };
-  }
-  if (!response.ok) {
-    const errDetail = mediaErrorMessage(text, mergedConfig) || `HTTP ${response.status}`;
-    throw new Error(`连通性测试失败：${errDetail}`);
-  }
-
-  let remoteIds = new Set<string>();
-  try {
-    const parsed = JSON.parse(text) as { data?: Array<{ id?: unknown }> };
-    if (Array.isArray(parsed?.data)) {
-      remoteIds = new Set(parsed.data.map(item => (typeof item?.id === "string" ? item.id.trim() : "")).filter(Boolean));
-    }
-  } catch {}
-
-  const configuredIds = meta.models.map(item => item.id);
-  const matchedModels = remoteIds.size ? configuredIds.filter(id => remoteIds.has(id)) : [];
-  const missingModels = remoteIds.size ? configuredIds.filter(id => !remoteIds.has(id)) : [];
-  const ok = unimplementedTypes.length === 0;
-  let message = remoteIds.size
-    ? missingModels.length
-      ? `连通成功（发现 ${remoteIds.size} 个远端模型），其中 ${missingModels.length} 个已配模型未在远端列表中（${missingModels.join("、")}）`
-      : `连通成功（发现 ${remoteIds.size} 个远端模型），已配置的 ${matchedModels.length} 个模型均已匹配`
-    : `接口连通正常（HTTP ${response.status}）`;
-  if (unimplementedTypes.length) {
-    message += `；警告：当前供应商尚未实现 ${unimplementedTypes.join("、")} 生成方法`;
-  }
-  return {
-    ok,
-    latencyMs,
-    httpStatus: response.status,
-    remoteCount: remoteIds.size,
-    matchedModels,
-    missingModels,
-    capabilities: meta.capabilities,
-    unimplementedTypes,
-    message,
-  };
+  return saveMediaProvider(fileName, [...provider.models.filter(model => !types.has(model.type)), ...models], provider.revision, apiKey);
 }
 
 export async function deleteMediaProvider(fileName: string, revision: string) {
   if (!mediaProviderFileSchema.safeParse(fileName).success) invalid("供应商文件名无效");
-  if (fileName.toLowerCase() === "toonflow.ts") invalid("hjtv 供应商由账号与余额管理");
+  if (fileName.toLowerCase() === "toonflow.ts") invalid("Toonflow 供应商由账号与余额管理");
   const path = await directory();
   if (!path) invalid("供应商文件不存在", 404);
   const file = join(path, fileName);
@@ -1122,26 +675,20 @@ export async function deleteMediaProvider(fileName: string, revision: string) {
 }
 
 export async function loadMediaProviderSource(source: string, config: Record<string, unknown> = {}, signal?: AbortSignal, fetchRequest = fetch, cwd?: string,
-  saveTaskData?: (data: ProviderTaskData) => Promise<void>, platformAccount = false) {
+  saveTaskData?: (data: ProviderTaskData) => Promise<void>, platformAccount = false, log?: TaskLog) {
   signal?.throwIfAborted();
-  const parsed = parseProvider(source);
-  const { id, value, terminal } = parsed;
+  const { id, value, terminal } = parseProvider(source);
   if (platformAccount && id !== "toonflow") invalid("账号媒体供应商 ID 必须为 toonflow", 403);
-  if (parsed.kind === "protocol") {
-    const { config: providerConfig } = await resolveGatewayProviderConfig(parsed.protocolConfig, structuredClone(config));
-    const definition = compileProtocolProvider(parsed.protocolConfig, providerConfig, signal, fetchRequest, saveTaskData);
-    return wrapProviderRuntime(definition, source, id, false, providerConfig, signal, fetchRequest, cwd, saveTaskData);
-  }
   if (id === "toonflow") {
     if (!platformAccount) {
       const installed = await getMediaProvider(id);
-      if (source !== installed.source || !source.startsWith(accountSourcePrefix)) invalid("只能运行已安装的 hjtv 账号供应商", 403);
+      if (source !== installed.source || !source.startsWith(accountSourcePrefix)) invalid("只能运行已安装的 Toonflow 账号供应商", 403);
       const account = getAccountProvider();
-      if (!account) invalid("请先登录 hjtv 账号并刷新供应商", 401);
+      if (!account) invalid("请先登录 Toonflow 账号并刷新供应商", 401);
       const accountToken = getAccountToken();
       const originalFetch = fetchRequest;
       fetchRequest = Object.assign((input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-        if (getAccountToken() !== accountToken) invalid("hjtv 账号已变更，请重新发起请求", 401);
+        if (getAccountToken() !== accountToken) invalid("Toonflow 账号已变更，请重新发起请求", 401);
         return originalFetch(input, init);
       }, { preconnect: originalFetch.preconnect }) as typeof fetch;
     }
@@ -1167,20 +714,6 @@ export async function loadMediaProviderSource(source: string, config: Record<str
   const definition = (module.namespace as { default: Provider }).default;
   const rules = Array.isArray(definition.rules) ? definition.rules : [];
   const providerConfig = { ...Object.fromEntries(rules.map(rule => [rule.field, rule.value])), ...structuredClone(config) };
-  return wrapProviderRuntime(definition, source, id, terminal, providerConfig, signal, fetchRequest, cwd, saveTaskData);
-}
-
-function wrapProviderRuntime(
-  definition: Provider,
-  source: string,
-  id: string,
-  terminal: boolean,
-  providerConfig: Record<string, unknown>,
-  signal: AbortSignal | undefined,
-  fetchRequest: typeof fetch,
-  cwd: string | undefined,
-  saveTaskData: ((data: ProviderTaskData) => Promise<void>) | undefined,
-) {
   const provider = {
     ...definition,
     // 查询上下文使用原始注入 fetch，避免继承某次生成请求的取消信号。
@@ -1230,8 +763,10 @@ function wrapProviderRuntime(
         if (++pendingRequests > 1) overlappingRequests = true;
         const requestId = ++requestCount;
         failure = undefined;
+        const startedAt = Date.now();
         try {
           const response = await provider.tool.fetch(input, init);
+          if (log) logResponse(log, input, init, response, Date.now() - startedAt, provider.config);
           if (!response.ok) failure = { status: response.status, message: await responseErrorMessage(response, provider.config) };
           else {
             const readJson = response.json;

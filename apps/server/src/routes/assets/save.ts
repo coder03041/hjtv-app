@@ -7,7 +7,6 @@ import { success } from "@/lib/responseFormat";
 const router = Router();
 
 export default router.put("/", validateFields({ path: z.string().min(1).max(4096) }, "query"), async (req, res) => {
-  u.mcpControl.assertAppRequest(req, { allowSameOrigin: true });
   if (!req.is("application/octet-stream") || (req.body !== undefined && !Buffer.isBuffer(req.body))) {
     throw Object.assign(new Error("请发送文件原始内容"), { status: 400 });
   }

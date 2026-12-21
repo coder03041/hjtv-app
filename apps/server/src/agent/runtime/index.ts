@@ -5,17 +5,16 @@ import {
   createAgentSession,
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { SettingsManager, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { CanvasContext, QuestionContext } from "@toonflow/tools-scaffold/runtime";
-import { agentErrorDetails } from "@/agent/runtime/types";
-import type { AgentAutomationSource, AgentCreationMode, AgentEvent, AgentMention, AgentPeerMessage, AgentToolCall } from "@/agent/runtime/types";
+import type { AgentAutomationSource, AgentEvent, AgentMention, AgentPeerMessage, AgentToolCall } from "@/agent/runtime/types";
 import { agentMentionsSchema, mentionPrompt, snapshotMentions, validateMentionTokens } from "@/agent/runtime/mentions";
 import { readAiReferences, referenceContent } from "@/utils/ai";
 import { createAgentTools } from "@/agent/tools";
 import { createAgentResources } from "@/agent/runtime/resources";
-import { loadAgentSkills } from "@/agent/skills";
-import { buildAutoCreationModePrompt, replyLanguageInstruction } from "@/agent/runtime/prompt";
+import { replyLanguageInstruction } from "@/agent/runtime/prompt";
 import { createPlanTool, planInstructions, readAgentPlan } from "@/agent/runtime/plan";
+import { autoCompactSettings, readAutoCompact } from "@/agent/runtime/autoCompact";
 import { beginGoalRound, createGoalTools, finishGoalRun, readAgentGoal } from "@/agent/runtime/goal";
 import { createAgentModel, getAgentModelConfiguration } from "@/agent/runtime/model";
 import { configureAgentRequests } from "@/agent/runtime/requests";
@@ -25,28 +24,25 @@ import { createSubAgentTool } from "@/agent/tools/subAgent";
 import { createMemoryTool } from "@/agent/tools/memory";
 import { createAutomationTool } from "@/agent/tools/automation";
 import { isEnabled as isMultiTenantEnabled } from "@/utils/multiTenant/mode";
-import { currentIdentity } from "@/utils/multiTenant/context";
 import { createReportTool } from "@/agent/tools/report";
 import { agentMessageContent, createAgentTeamTools } from "@/agent/tools/agentTeam";
 import { runDelegatedAgent } from "@/agent/runtime/delegation";
 import {
   agentAttachmentsSchema, getActiveAgentSession, getAgentContext, getAgentQueue, getAgentStats, getAgentUserMessage, getParentSessionFile, getSubAgentInfo,
-  getQueuedMessageId, getToolResultText, hasPendingAgentQuestion, persistCreationMode, readPersistedCreationMode, registerAgentRun, registerAgentSession, updateSubAgent,
+  getQueuedMessageId, getToolResultText, hasPendingAgentQuestion, registerAgentRun, registerAgentSession, updateSubAgent,
   type ActiveAgentSession,
 } from "@/agent/runtime/sessions";
+import { createSession, flushSession, openSession } from "@/agent/runtime/sessionStore";
 import { isMemoryEnabled } from "@/utils/personalization";
 import { lockWorkspaceFiles, resolveWorkspacePath } from "@/utils/workspace/files";
 import { t } from "@/lib/i18n";
+import { errorFromCause, toolErrorMessage } from "@/lib/responseFormat";
 import { decodeTextFile } from "@/lib/documentFormats";
 import type { ThinkingLevel } from "@/lib/modelReasoning";
-import { buildExpertSystemPrompt, getExpertAutoDefaults } from "@/utils/experts";
-import { skillExpertIdPattern } from "@toonflow/multi-tenant-experts/config";
 
 type AgentOptions = {
   prompt: string;
   operation?: "compact";
-  expertId?: string;
-  creationMode?: AgentCreationMode;
   attachments?: z.infer<typeof agentAttachmentsSchema>;
   mentions?: AgentMention[];
   cwd: string;
@@ -68,32 +64,10 @@ type AgentOptions = {
   onCanvasCancel?: (reason: Error) => void;
 };
 
-const expertSelectionSchema = z.strictObject({
-  expertId: z.union([z.literal(""), z.string().regex(skillExpertIdPattern)]),
-});
-const autoCreationDisabledToolNames = new Set(["askUser", "exit_plan_mode"]);
-
-function readPersistedExpertId(history: SessionManager) {
-  const entry = history.getBranch().findLast(item => item.type === "custom" && item.customType === "toonflowExpert");
-  if (entry?.type !== "custom") return undefined;
-  const parsed = expertSelectionSchema.safeParse(entry.data);
-  return parsed.success ? parsed.data.expertId : undefined;
-}
-
-function persistExpertId(history: SessionManager, expertId: string) {
-  const entry = history.getBranch().findLast(item => item.type === "custom" && item.customType === "toonflowExpert");
-  const parsed = entry?.type === "custom" ? expertSelectionSchema.safeParse(entry.data) : undefined;
-  if (parsed?.success && parsed.data.expertId === expertId) return;
-  if (expertId === "" && (!parsed?.success || !parsed.data.expertId)) return;
-  history.appendCustomEntry("toonflowExpert", { expertId });
-}
-
 export async function run(
   {
     prompt,
     operation,
-    expertId,
-    creationMode,
     attachments = [],
     mentions = [],
     cwd,
@@ -163,8 +137,6 @@ export async function run(
     if (active.session?.isCompacting) throw Object.assign(new Error("正在压缩上下文，请稍后排队或引导"), { status: 409 });
     if (!active.session?.isStreaming) throw Object.assign(new Error("Agent 正在准备或结束回复，请稍后发送"), { status: 409 });
     if (attachments.length || mentions.length) throw Object.assign(new Error("排队和引导仅支持文字，请等当前回复结束后发送附件或提及"), { status: 400 });
-    if (!operation && !getParentSessionFile(active.history) && expertId !== undefined) persistExpertId(active.history, expertId);
-    if (!operation && !getParentSessionFile(active.history) && creationMode !== undefined) persistCreationMode(active.history, creationMode);
     const mode = streamingBehavior ?? "steer";
     const before = active.session.agent.getQueuedMessages();
     const previousMessages = new Set([...before.steering, ...before.followUp]);
@@ -186,7 +158,7 @@ export async function run(
     if (!file.isFile()) throw Object.assign(new Error("会话必须是普通文件"), { status: 400 });
   }
   // ACT: SDK 新会话先分配文件名、首条回复才落盘；只锁所属文件，允许不同对话同时运行。
-  const newHistory = sessionPath ? undefined : SessionManager.create(cwd, sessionsDir);
+  const newHistory = sessionPath ? undefined : await createSession(cwd, sessionsDir);
   const release = lockWorkspaceFiles([sessionPath ?? newHistory!.getSessionFile()!]);
   const controller = new AbortController();
   signal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
@@ -195,9 +167,10 @@ export async function run(
   let unregisterRun = () => {};
   let mentionFiles: string[] = [];
   let messageAccepted = false;
+  let opened: SessionManager | undefined;
   try {
     signal.throwIfAborted();
-    const history = newHistory ?? SessionManager.open(sessionPath!, sessionsDir, cwd);
+    const history = opened = newHistory ?? await openSession(sessionPath!, cwd);
     const file = basename(history.getSessionFile()!);
     const parentFile = getParentSessionFile(history);
     const automation = scheduled === "delegated" ? undefined : scheduled;
@@ -205,12 +178,6 @@ export async function run(
     if (operation && !history.getBranch().some(entry => entry.type === "message")) {
       throw Object.assign(new Error("暂无可压缩的上下文"), { status: 400 });
     }
-    const resendEntry = resendFrom ? history.getBranch().find((item) => item.id === resendFrom) : undefined;
-    if (resendFrom && (resendEntry?.type !== "message" || resendEntry.message.role !== "user")) {
-      throw Object.assign(new Error("重发消息不在当前对话中，请重新打开对话"), { status: 400 });
-    }
-    const effectiveCreationMode = creationMode ?? readPersistedCreationMode(history, resendEntry ? resendEntry.parentId : undefined);
-    const isAutoCreationMode = () => effectiveCreationMode === "auto" && !operation;
     const { provider, runtime, runtimeModel, effectiveThinkingLevel } = await createAgentModel(providerId, modelId, thinkingLevel);
     if (goalStart && parentFile) throw Object.assign(new Error("请在主对话中启动目标"), { status: 400 });
     const child = getSubAgentInfo(history)?.data;
@@ -233,12 +200,8 @@ export async function run(
     unregister = registerAgentSession(history.getSessionFile()!, active);
     if (!runId) unregisterRun = registerAgentRun({ runId: active.runId, directory: Promise.resolve(cwd), abort: active.abort, finished: finished.promise });
     const tools = operation ? [] : await createAgentTools(cwd, canvas, question);
-    const getActiveCreationTools = () => isAutoCreationMode()
-      ? tools.filter(tool => !autoCreationDisabledToolNames.has(tool.name))
-      : tools;
     if (!operation) {
-      const tenantUser = isMultiTenantEnabled() && currentIdentity()?.role === "user";
-      if (await isMemoryEnabled()) {
+      if (isMemoryEnabled()) {
         const memoryTool = createMemoryTool();
         if (tools.some(tool => tool.name === memoryTool.name)) throw new Error("工具名称 memory 已被内置全局记忆工具占用");
         tools.push(memoryTool);
@@ -251,10 +214,10 @@ export async function run(
         if (!member.providerId || !member.modelId) throw new Error("目标 Agent 没有可用的模型配置，请先在其会话中选择模型");
         active.waitingForAgent = member.file;
         try {
-          return await runDelegatedAgent({
+          return await runDelegatedAgent(run, {
             cwd, parentFile: member.parentFile, name: member.name, task: message.content, message,
             providerId: member.providerId, modelId: member.modelId, thinkingLevel: member.thinkingLevel,
-            creationMode: effectiveCreationMode, canvas, signal: taskSignal, send, onReady, background: !!scheduled,
+            canvas, signal: taskSignal, send, onReady, background: !!scheduled,
             onCanvasCancel: reason => { controller.abort(reason); onCanvasCancel?.(reason); },
           });
         } finally { active.waitingForAgent = undefined; }
@@ -265,15 +228,14 @@ export async function run(
       }
       tools.push(await createSubAgentTool({
         cwd, tools, canvas, modelRuntime: runtime, model: runtimeModel, thinkingLevel: effectiveThinkingLevel,
-        runTask: (name, task, taskSignal, onProgress) => runDelegatedAgent({
+        runTask: (name, task, taskSignal, onProgress) => runDelegatedAgent(run, {
           cwd, parentFile: file, name, task, providerId, modelId, thinkingLevel, canvas, signal: taskSignal, send, onProgress, background: !!scheduled,
-          creationMode: effectiveCreationMode,
           onCanvasCancel: reason => { controller.abort(reason); onCanvasCancel?.(reason); },
         }),
       }));
       if (!parentFile) {
         const modeTools = [createPlanTool(history, question, plan => send({ type: "plan", plan })), ...createGoalTools(active)];
-        if (!scheduled && !isMultiTenantEnabled() && !tenantUser) {
+        if (!scheduled && !isMultiTenantEnabled()) {
           modeTools.push(createAutomationTool(cwd, { providerId, modelId, thinkingLevel }, file, timeZone, () => readAgentPlan(history).active));
         }
         for (const tool of modeTools) {
@@ -282,20 +244,17 @@ export async function run(
         }
       }
     }
-    const instructions = [
-      child
-        ? `## 子 Agent 职责\n你正在执行委派任务：${JSON.stringify({ file, name: child.name, task: child.task })}。遵守当前工作区规则与授权，用户可以进入此子会话补充要求。需要其他 Agent 配合时使用 listAgents 与 sendAgentMessage 直接沟通。重要进展与最终结论使用 report 上报父 Agent。`
-        : "",
-      child && isAutoCreationMode()
-        ? "## 自动执行约束\n父会话处于智能一键成品模式，请按委派任务直接完成并上报结果，禁止调用 `askUser` 或向用户提问。"
-        : "",
-    ].filter(Boolean).join("\n\n");
-    const skills = loadAgentSkills(cwd);
-    let expertSystemPrompt = "";
-    let autoCreationModePrompt = "";
-    const resources = await createAgentResources(cwd, tools, undefined, [instructions, scheduled
+    const instructions = child
+      ? `## 子 Agent 职责\n你正在执行委派任务：${JSON.stringify({ file, name: child.name, task: child.task })}。遵守当前工作区规则与授权，用户可以进入此子会话补充要求。需要其他 Agent 配合时使用 listAgents 与 sendAgentMessage 直接沟通。重要进展与最终结论使用 report 上报父 Agent。`
+      : "";
+    const settings = SettingsManager.inMemory(autoCompactSettings(readAutoCompact(history), runtimeModel.contextWindow));
+    const resources = await createAgentResources(cwd, tools, settings, [instructions, scheduled
       ? "本轮由定时任务在后台触发。按任务原有范围执行；需要用户确认、缺少前台画布或其他条件时，在结果中说明具体待办，供用户回到对话处理。"
-      : ""].filter(Boolean).join("\n\n"), skills, getActiveCreationTools);
+      : ""].filter(Boolean).join("\n\n"));
+    const resendEntry = resendFrom ? history.getBranch().find((item) => item.id === resendFrom) : undefined;
+    if (resendFrom && (resendEntry?.type !== "message" || resendEntry.message.role !== "user")) {
+      throw Object.assign(new Error("重发消息不在当前对话中，请重新打开对话"), { status: 400 });
+    }
     const originalMessage = resendFrom ? getAgentUserMessage(history, resendFrom) : undefined;
     const snapshots = await snapshotMentions(cwd, mentions, originalMessage?.mentions ?? [], signal);
     mentionFiles = snapshots.created;
@@ -314,20 +273,20 @@ export async function run(
       model: runtimeModel,
       thinkingLevel: effectiveThinkingLevel,
       sessionManager: history,
-      tools: getActiveCreationTools().map((tool) => tool.name),
+      tools: tools.map((tool) => tool.name),
       customTools: tools.map(tool => ({
         ...tool,
-        execute(...args: Parameters<typeof tool.execute>) {
+        async execute(...args: Parameters<typeof tool.execute>) {
           const toolSignal = signal && args[2] ? AbortSignal.any([signal, args[2]]) : signal ?? args[2];
           toolSignal?.throwIfAborted();
-          return tool.execute(args[0], args[1], toolSignal, args[3], args[4]);
+          try { return await tool.execute(args[0], args[1], toolSignal, args[3], args[4]); }
+          catch (error) {
+            // 中断原样抛出：下面判断“已中断”要比对中断原因的原文。
+            throw toolSignal?.aborted ? error : new Error(toolErrorMessage(error, cwd), { cause: error });
+          }
         },
       })),
     });
-    const syncCreationModeTools = async () => {
-      await resources.resourceLoader.reload();
-      session.setActiveToolsByName(getActiveCreationTools().map(tool => tool.name));
-    };
     let messageIndex = 0;
     configureAgentRequests(session, undefined, signal, replyTo => send({ type: "retry", blockPrefix: `${messageIndex}:`, replyTo }));
     const delivery = configureAgentDelivery(session, peerMessage ? undefined : {
@@ -339,19 +298,10 @@ export async function run(
     const streamFunction = session.agent.streamFunction;
     session.agent.streamFunction = async (model, context, options) => {
       const compacting = session.isCompacting;
-      const autoCreation = isAutoCreationMode();
-      if (!compacting) {
-        const planPrompt = !parentFile && !autoCreation && readAgentPlan(history).active ? planInstructions : "";
-        const contextTools = autoCreation && context.tools
-          ? context.tools.filter(tool => !autoCreationDisabledToolNames.has(tool.name))
-          : context.tools;
-        context = {
-          ...context,
-          ...(contextTools ? { tools: contextTools } : {}),
-          systemPrompt: parentFile
-            ? context.systemPrompt
-            : [context.systemPrompt, planPrompt, expertSystemPrompt, autoCreationModePrompt, replyLanguageInstruction].filter(Boolean).join("\n\n"),
-        };
+      // 每次模型请求按当前分支取模式，评审通过后同一轮的下一步即可执行。
+      if (!compacting && !parentFile) {
+        const planPrompt = readAgentPlan(history).active ? planInstructions : "";
+        context = { ...context, systemPrompt: [context.systemPrompt, planPrompt, replyLanguageInstruction].filter(Boolean).join("\n\n") };
       }
       const stream = await streamFunction(model, context, options);
       // ACT: 摘要落盘前拒绝空正文，压缩、重试和普通回复仍由 SDK 处理。
@@ -379,22 +329,23 @@ export async function run(
         const images = entry.type === "custom" && entry.customType === "toonflowImageOffload" ? (entry.data as { images?: unknown })?.images : undefined;
         return Array.isArray(images) ? images.filter((id): id is string => typeof id === "string") : [];
       }));
-      const mediaMessages = new Map<string, { id: string; references: Parameters<typeof readAiReferences>[1] }>();
+      const latestUserId = history.getBranch().findLast(entry => entry.type === "message" && entry.message.role === "user")?.id;
+      const mediaMessages = new Map<string, { id: string; latest: boolean; references: (Parameters<typeof readAiReferences>[1][number] & { label: string })[] }>();
       for (const entry of history.getBranch()) {
         if (entry.type !== "custom" || !["toonflowAttachments", "toonflowUserMessage"].includes(entry.customType)) continue;
         const parsed = z.object({ messageId: z.string(), attachments: agentAttachmentsSchema, mentions: agentMentionsSchema.optional() }).safeParse(entry.data);
         if (!parsed.success) continue;
-        const references: Parameters<typeof readAiReferences>[1] = [
-          ...parsed.data.attachments.filter(item => item.mimeType.startsWith("video/")).map(item => ({ dataType: "VIDEO" as const, value: { url: item.path, mimeType: item.mimeType } })),
+        const references = [
+          ...parsed.data.attachments.filter(item => item.mimeType.startsWith("video/")).map(item => ({ label: item.name, dataType: "VIDEO" as const, value: { url: item.path, mimeType: item.mimeType } })),
           ...(parsed.data.mentions ?? []).filter(item => ["IMAGE", "MASK", "VIDEO"].includes(item.dataType)).map(item => ({
-            dataType: item.dataType === "VIDEO" ? "VIDEO" as const : "IMAGE" as const, value: item.value as { url: string; mimeType: string },
+            label: item.label, dataType: item.dataType === "VIDEO" ? "VIDEO" as const : "IMAGE" as const, value: item.value as { url: string; mimeType: string },
           })),
         ];
         const message = history.getEntry(parsed.data.messageId);
         if (!references.length || message?.type !== "message" || message.message.role !== "user") continue;
         const content = message.message.content;
         for (const part of typeof content === "string" ? [{ type: "text", text: content }] : content) {
-          if (part.type === "text") mediaMessages.set(part.text, { id: entry.id, references });
+          if (part.type === "text") mediaMessages.set(part.text, { id: entry.id, latest: parsed.data.messageId === latestUserId, references });
         }
       }
       if (!mediaMessages.size) return body;
@@ -410,6 +361,11 @@ export async function run(
           if (!source) return [part];
           const content = referenceContent(provider.protocol, part.text!, []);
           for (const [index, media] of source.references.entries()) {
+            // ACT: 视频只在所属消息仍是最新一条用户消息时发送画面，之后只给路径，避免每次请求都重传历史视频、累积超出请求体预算。
+            if (media.dataType === "VIDEO" && !source.latest) {
+              content.push({ type: textType, text: `{{ref ${index + 1}}}\n视频文件：${media.value.url}。这是之前引用过的视频，这里只提供文件路径，没有再次发送画面；需要再看画面时请用户重新引用。` });
+              continue;
+            }
             const id = `user:${source.id}:${partIndex}:${index}`;
             const saved = imageReferences.get(id);
             if (saved && offloadedImages.has(id)) {
@@ -421,8 +377,10 @@ export async function run(
             if (!mediaContents.has(key)) mediaContents.set(key, saved
               ? readAgentImage(cwd, saved, signal).then(image => [{ dataType: "IMAGE", value: `data:${image.mimeType};base64,${image.data}` }])
               : readAiReferences(cwd, [media], signal, provider));
-            content.push(...referenceContent(provider.protocol, "", await mediaContents.get(key)!, index).slice(1).map(content =>
-              ["image", "image_url", "input_image"].includes((content as { type: string }).type) ? { ...content, toonflowImageId: id } : content));
+            content.push(...referenceContent(provider.protocol, "", await mediaContents.get(key)!, index).slice(1).map(content => {
+              const { type } = content as { type: string };
+              return type === textType ? content : { ...content, toonflowFileLabel: media.label, ...(["image", "image_url", "input_image"].includes(type) ? { toonflowImageId: id } : {}) };
+            }));
           }
           return content;
         }));
@@ -463,7 +421,6 @@ export async function run(
     });
     let firstTokenAt: number | undefined;
     let modelError: string | undefined;
-    let modelErrorDetails: ReturnType<typeof agentErrorDetails> = {};
     let limited = false;
     let compactionError: string | undefined;
     const toolBlocks = new Map<string, string>();
@@ -556,7 +513,6 @@ export async function run(
         firstTokenAt = undefined;
         modelError = event.message.stopReason === "error" ? event.message.errorMessage || "模型请求失败"
           : event.message.stopReason === "length" ? "模型回复因长度限制被截断，未能完整生成回答。" : undefined;
-        modelErrorDetails = event.message.stopReason === "error" ? agentErrorDetails(event.message) : {};
         limited = event.message.stopReason === "length";
         if (limited && active.goalRound) finishGoalRun(active, modelError);
       }
@@ -587,16 +543,6 @@ export async function run(
         history.appendCustomEntry("toonflowReasoning", { thinkingLevel: thinkingLevel ?? null });
         session.agent.state.messages = history.buildSessionContext().messages;
         userMessageId = history.getBranch().findLast((entry) => entry.type === "message" && entry.message.role === "user")?.id;
-      }
-      if (creationMode !== undefined && !operation && !parentFile) persistCreationMode(history, creationMode);
-      await syncCreationModeTools();
-      if (!operation && !parentFile) {
-        const selectedExpertId = expertId ?? readPersistedExpertId(history);
-        if (expertId !== undefined) persistExpertId(history, expertId);
-        expertSystemPrompt = selectedExpertId ? await buildExpertSystemPrompt(selectedExpertId, skills.skills) : "";
-        if (!scheduled && isAutoCreationMode()) {
-          autoCreationModePrompt = buildAutoCreationModePrompt(getExpertAutoDefaults(selectedExpertId));
-        }
       }
       if (!parentFile) {
         send({ type: "plan", plan: readAgentPlan(history) });
@@ -647,7 +593,7 @@ export async function run(
       }
       signal?.throwIfAborted();
       if (compactionError) throw new Error(compactionError);
-      if (modelError) throw Object.assign(new Error(modelError), limited ? { code: "AGENT_LENGTH" } : modelErrorDetails);
+      if (modelError) throw Object.assign(new Error(modelError), limited ? { code: "AGENT_LENGTH" } : {});
     } catch (error) {
       failure = error;
       throw error;
@@ -674,7 +620,7 @@ export async function run(
         if (parentFile && child) {
           const entry = history.getBranch().findLast(entry => entry.type === "message" && entry.message.role === "assistant");
           const last = entry?.type === "message" ? entry.message : undefined;
-          const result = failure instanceof Error && !limited ? failure.message : last?.role === "assistant" ? getToolResultText(last.content.filter(part => part.type === "text")) : "";
+          const result = failure instanceof Error && !limited ? errorFromCause(failure).message : last?.role === "assistant" ? getToolResultText(last.content.filter(part => part.type === "text")) : "";
           const status = signal?.aborted ? "cancelled" : limited ? "limited" : failure ? "error" : "completed";
           const agent = { ...child, file, runId: active.runId, parentFile, providerId, modelId, thinkingLevel, status, result } as const;
           await updateSubAgent(cwd, parentFile, agent);
@@ -690,10 +636,13 @@ export async function run(
       }
     }
   } finally {
-    unregister();
-    release();
     try {
-      if (!messageAccepted) await Promise.all(mentionFiles.map(path => unlink(path)));
+      try { if (opened) await flushSession(opened); }
+      finally {
+        unregister();
+        release();
+        if (!messageAccepted) await Promise.all(mentionFiles.map(path => unlink(path)));
+      }
     } finally {
       unregisterRun();
       finished.resolve();

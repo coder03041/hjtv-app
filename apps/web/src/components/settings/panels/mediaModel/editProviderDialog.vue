@@ -12,28 +12,10 @@
     @closed="formApi = undefined">
     <div class="providerEditor">
       <messageMarkdown v-if="provider?.readme" class="providerReadme" :content="provider.readme" />
-      <div v-if="credentialPresets.length" class="presetSyncRow">
-        <el-text size="small" type="info">凭据复用：</el-text>
-        <el-select
-          modelValue=""
-          size="small"
-          placeholder="从已有文本供应商 / 共享渠道填充 URL 与 Key"
-          class="presetSelect"
-          @change="applyCredentialPreset">
-          <el-option
-            v-for="preset in credentialPresets"
-            :key="preset.key"
-            :label="`${preset.label}（${preset.sourceLabel}）`"
-            :value="preset.key" />
-        </el-select>
-      </div>
       <form-create v-model="formValues" v-model:api="formApi" :rule="formRules" :option="formOptions" />
       <div class="modelHeader">
         <h4>模型配置 <el-text type="info">{{ models.length }}</el-text></h4>
-        <el-space wrap>
-          <el-button :icon="IconDownload" size="small" :disabled="saving" @click="openDiscoverModels">获取模型列表</el-button>
-          <el-button :icon="IconPlus" size="small" :disabled="saving" @click="editModel()">手动添加</el-button>
-        </el-space>
+        <el-button :icon="IconPlus" size="small" :disabled="saving" @click="editModel()">手动添加</el-button>
       </div>
       <div class="modelList">
         <el-card v-for="(item, index) in models" :key="index" class="modelCard" shadow="never">
@@ -47,7 +29,7 @@
             </div>
             <div class="actionButtons">
               <el-button text size="small" :icon="IconPlayerPlay" :loading="loadingTestModel === index" :disabled="saving || loadingTestModel !== undefined || item.type === 'text'" :title="item.type === 'text' ? '此处支持图片、视频和音频模型测试' : undefined" :aria-label="`测试模型 ${item.label}`" @click="testModel(index)">测试</el-button>
-              <el-button text size="small" :icon="IconEdit" :disabled="saving" :aria-label="`编辑模型 ${item.label}`" @click="editModel(index)">编辑</el-button>
+              <el-button text size="small" :icon="IconPencil" :disabled="saving" :aria-label="`编辑模型 ${item.label}`" @click="editModel(index)">编辑</el-button>
               <el-button text size="small" type="danger" :icon="IconTrash" :disabled="saving" :aria-label="`删除模型 ${item.label}`" @click="models.splice(index, 1)">删除</el-button>
             </div>
           </div>
@@ -62,18 +44,8 @@
     <el-alert v-if="formError" class="formError" :title="formError" type="error" :closable="false" showIcon />
     <template #footer>
       <el-button :disabled="saving" @click="visible = false">取消</el-button>
-      <el-button type="primary" :icon="IconDeviceFloppy" :loading="saving" :disabled="!formApi && formRules.length > 0" @click="saveModels">保存</el-button>
+      <el-button type="primary" :icon="IconDeviceFloppy" :loading="saving" :disabled="!formApi" @click="saveModels">保存</el-button>
     </template>
-    <discoverModelsDialog
-      v-model="discoverVisible"
-      :fileName="provider?.fileName"
-      :apiUrl="liveDiscoverConfig.apiUrl"
-      :apiKey="liveDiscoverConfig.apiKey"
-      :modelsUrl="provider?.modelsUrl"
-      :fallbackUrls="provider?.fallbackUrls"
-      :connectionId="provider?.connectionId"
-      :existingModels="models"
-      @confirm="mergeDiscoveredModels" />
     <component
       :is="modelEditorDialog"
       v-model="modelEditorVisible"
@@ -92,35 +64,24 @@
 import { translate } from "@toonflow/i18n/vue";
 
 import axios from "axios";
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, watch, type Component } from "vue";
-import { IconPlus, IconTrash, IconDeviceFloppy, IconEdit, IconPlayerPlay, IconDownload } from "@tabler/icons-vue";
-import formCreate, { copyProviderRules, type Api, type Options } from "@toonflow/provider-web/formCreate";
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, toRaw, watch, type Component } from "vue";
+import { IconPlus, IconTrash, IconDeviceFloppy, IconPencil, IconPlayerPlay } from "@tabler/icons-vue";
+import formCreate, { readValidatedForm, type Api, type Options } from "@toonflow/forms";
+import { copyProviderRules } from "@toonflow/provider-web/providerRules";
 import { modelIcon } from "@toonflow/model-icons";
 import messageMarkdown from "@/components/messageMarkdown.vue";
 import type { MediaProvider, MediaProviderModel } from "@toonflow/provider-web/types";
 import { settings, saveSettings } from "@/stores/settings";
 import { invalidateNodeModels } from "@toonflow/nodes-scaffold/nodeAi";
-import { buildCredentialPresets, fetchGatewayConnections, type GatewayConnectionItem } from "@/lib/gatewayChannels";
-import discoverModelsDialog from "./discoverModelsDialog.vue";
 import providerTestPanel from "./providerTestPanel.vue";
 
-const { provider, autoDiscover } = defineProps<{ provider?: MediaProvider; autoDiscover?: boolean }>();
+const { provider } = defineProps<{ provider?: MediaProvider }>();
 const modelEditorDialog = shallowRef<Component>();
 const visible = defineModel<boolean>({ default: false });
 const emit = defineEmits<{ saved: [provider: MediaProvider] }>();
 const models = ref<MediaProviderModel[]>([]);
 const modelEditorVisible = ref(false);
-const discoverVisible = ref(false);
 const editingModelIndex = ref<number>();
-const connections = ref<GatewayConnectionItem[]>([]);
-const credentialPresets = computed(() => buildCredentialPresets(connections.value));
-const liveDiscoverConfig = computed(() => {
-  const current = formApi.value?.formData() ?? formValues.value;
-  return {
-    apiUrl: typeof current?.apiUrl === "string" ? current.apiUrl : (provider?.defaultApiUrl ?? ""),
-    apiKey: typeof current?.apiKey === "string" ? current.apiKey : "",
-  };
-});
 const saving = ref(false);
 const formApi = shallowRef<Api>();
 const formRules = shallowRef<ReturnType<typeof formCreate.copyRules>>([]);
@@ -142,12 +103,11 @@ const modeLabels: Record<string, string> = {
   imageReference: "图片参考", videoReference: "视频参考", audioReference: "音频参考",
 };
 
-watch(visible, async isVisible => {
+watch(visible, isVisible => {
   testLoading?.abort();
   testLoading = undefined;
   loadingTestModel.value = undefined;
   testVisible.value = false;
-  discoverVisible.value = false;
   if (!isVisible) return;
   formError.value = "";
   modelEditorVisible.value = false;
@@ -157,11 +117,6 @@ watch(visible, async isVisible => {
   formValues.value = structuredClone(toRaw((provider && configs?.[provider.id]) ?? {}));
   revision.value = provider?.revision ?? "";
   models.value = JSON.parse(JSON.stringify(provider?.models ?? []));
-  void fetchGatewayConnections().then(items => { connections.value = items; }).catch(() => {});
-  if (autoDiscover) {
-    await nextTick();
-    discoverVisible.value = true;
-  }
 }, { immediate: true });
 onBeforeUnmount(() => testLoading?.abort());
 
@@ -204,36 +159,6 @@ function modelTags(model: MediaProviderModel) {
   });
 }
 
-function applyCredentialPreset(key: string) {
-  const preset = credentialPresets.value.find(item => item.key === key);
-  if (!preset) return;
-  const patch: Record<string, unknown> = {
-    ...(preset.apiUrl ? { apiUrl: preset.apiUrl } : {}),
-    ...(preset.apiKey ? { apiKey: preset.apiKey } : {}),
-  };
-  formValues.value = { ...formValues.value, ...patch };
-  formApi.value?.setValue(patch);
-}
-
-function openDiscoverModels() {
-  formError.value = "";
-  discoverVisible.value = true;
-}
-
-function mergeDiscoveredModels(picked: MediaProviderModel[]) {
-  const byId = new Map(models.value.map((item, idx) => [item.id, idx]));
-  for (const item of picked) {
-    const existingIndex = byId.get(item.id);
-    if (existingIndex === undefined) {
-      byId.set(item.id, models.value.length);
-      models.value.push(item);
-    } else {
-      const current = models.value[existingIndex]!;
-      models.value.splice(existingIndex, 1, current.type === item.type ? { ...item, ...current } : item);
-    }
-  }
-}
-
 function editModel(index?: number) {
   modelEditorDialog.value ??= defineAsyncComponent(() => import("@toonflow/provider-web/modelEditor"));
   editingModelIndex.value = index;
@@ -254,8 +179,9 @@ async function saveModels() {
   let configSaved = false;
   saving.value = true;
   try {
-    if (!(await formApi.value.validate().then(() => true, () => false))) return;
-    const config = formApi.value.formData();
+    const api = formApi.value;
+    const config = await readValidatedForm(api);
+    if (!config || api !== formApi.value) return;
     if ("apiKey" in config) {
       config.apiKey = typeof config.apiKey === "string" ? config.apiKey.trim() : "";
       if ((config.apiKey as string).length > 8192) throw new Error("API Key 过长");
@@ -310,15 +236,6 @@ async function saveModels() {
   overscroll-behavior: contain;
 
   .providerReadme { margin-bottom: 20px; }
-
-  .presetSyncRow {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 14px;
-
-    .presetSelect { flex: 1 1 240px; }
-  }
 
   .modelHeader {
     display: flex;

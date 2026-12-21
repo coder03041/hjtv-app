@@ -43,7 +43,7 @@
       <input ref="attachmentInput" type="file" :accept="attachmentAccept" multiple hidden :disabled="locked || running" @change="selectAttachments" />
       <el-button text circle :disabled="locked || running" aria-label="添加附件" :title="running ? '生成期间仅支持发送文字' : '添加附件'" @click="attachmentInput?.click()"><icon-paperclip :size="16" /></el-button>
       <mentionMenu ref="mentionMenuRef" :directory="directory" :active="active" :disabled="locked || running || !directory" :query="mentionQuery" :editor="senderElement" :currentCanvasId="createCanvasContext?.()?.id" @open="captureMentionPosition" @select="insertMentions" @dismiss="mentionQuery = undefined" />
-      <skillMenu ref="skillMenuRef" :directory="directory" :active="active" :disabled="locked || !directory || (running && (!commandsEnabled || !!editingId || multiTenantEnabled))" :commandsEnabled="commandsEnabled && !editingId" :running="running" :query="skillQuery" :editor="senderElement" @select="insertCommand" @dismiss="skillQuery = undefined" />
+      <skillMenu ref="skillMenuRef" :directory="directory" :active="active" :disabled="locked || !directory || (running && (!commandsEnabled || !!editingId || publicWeb))" :commandsEnabled="commandsEnabled && !editingId" :running="running" :query="skillQuery" :editor="senderElement" @select="insertCommand" @dismiss="skillQuery = undefined" />
       <el-button class="voiceButton" :class="{ voiceActive }" text circle :disabled="!voiceSupported || (!voiceActive && locked)" :aria-label="voiceButtonLabel" :aria-pressed="voiceActive" :title="voiceButtonLabel" @click="voiceActive ? cancelVoiceInput() : startVoiceInput()"><icon-microphone :size="18" /></el-button>
       <contextUsagePopover v-model:visible="contextMenuVisible" :usage="contextUsage" :stats="stats" :contextWindow="contextWindow" :disabled="voiceActive" />
       <el-button v-if="running" class="stopButton" text circle :disabled="stopping" aria-label="停止生成" title="停止生成" @click="emit('stop')"><icon-player-stop-filled :size="14" /></el-button>
@@ -57,14 +57,14 @@ import { locale, t, translate } from "@toonflow/i18n/vue";
 import { computed, inject, ref, shallowRef, watch } from "vue";
 import { IconArrowUp, IconMicrophone, IconPaperclip, IconPhoto, IconPlayerStopFilled, IconX } from "@tabler/icons-vue";
 import { ElMessage } from "element-plus";
-import { getReadableFileMimeType, readableFileAccept } from "@toonflow/server/documentFormats";
+import { getReadableFileMimeType, readableFileAccept } from "@toonflow/contracts/documentFormats";
 import { getMediaMimeType } from "@toonflow/node-shared/mediaTypes";
-import type { AgentContext, AgentMention, AgentStats } from "@toonflow/server/agent/types";
+import type { AgentContext, AgentMention, AgentStats } from "@toonflow/contracts/agent/types";
 import type { CanvasContext } from "@toonflow/tool-canvas/runtime";
 import modelPopover from "@/components/modelPopover.vue";
 import { getClipboardFiles } from "@/lib/clipboard";
 import skillMenu from "../skillMenu.vue";
-import { multiTenantEnabled } from "@/stores/settings";
+import { publicWeb } from "@/stores/multiTenant";
 import mentionMenu from "../mentionMenu.vue";
 import mentionContent from "../mentionContent.vue";
 import mentionThumbnail from "../mentionThumbnail.vue";
@@ -161,7 +161,7 @@ function submitDraft(mode: "steer" | "followUp" = "followUp") {
   const draft = getDraftContent();
   const automation = props.commandsEnabled && !editingId.value && draft.trim().match(/^\/(automations|timer)(?:\s+([\s\S]+))?$/);
   if (automation) {
-    if (multiTenantEnabled.value) return ElMessage.warning("多租户模式下暂不支持后台自动化任务");
+    if (publicWeb.value) return ElMessage.warning("多租户模式下暂不支持后台自动化任务");
     if (sender?.getTagData().mention.length) return ElMessage.warning("此命令仅支持文字");
     return emit("automations", automation[1] === "timer", draft, automation[2]);
   }
@@ -272,7 +272,7 @@ async function insertCommand(token: string) {
   }
   const model = instance.getModel();
   const first = model[0]?.[0];
-  const prefix = skillQuery.value !== undefined ? /^[^\S\r\n]*[/／、]\S*/u : /^\s*[/／、](?:skill:\S+|plan|goal|compact|automations|timer)(?:\s+|$)/u;
+  const prefix = skillQuery.value !== undefined ? /^[^\S\r\n]*[/／、]\S*/u : /^\s*[/／、](?:skill:\S+|plan|goal|compact|autocompact|automations|timer)(?:\s+|$)/u;
   if (first?.type === "Write") first.text = `${token} ${first.text.replace(prefix, "")}`;
   if (!model.length) model.push([]);
   if (first?.type !== "Write") model[0]!.unshift({ type: "Write", text: `${token} ` });
@@ -578,11 +578,11 @@ defineExpose({ getDraft, clearDraft, clearCommandText, fillPrompt, fillQueuedMes
   .messageInput {
     --chat-text: var(--el-text-color-primary);
     --chat-text-placeholder: var(--el-text-color-placeholder);
-    --chat-rect-padding: 14px;
+    --chat-rect-padding: 12px;
     --chat-mention-text: var(--el-color-primary);
     position: relative;
     flex-shrink: 0;
-    margin: 0 12px 10px;
+    margin: 0 12px 8px;
     border: 1px solid var(--el-border-color-light);
     border-radius: calc(var(--ui-radius) * 2.75);
     background: var(--el-bg-color);
@@ -606,8 +606,6 @@ defineExpose({ getDraft, clearDraft, clearCommandText, fillPrompt, fillQueuedMes
         user-select: none;
       }
     }
-
-    .el-button + .el-button { margin-left: 0; }
 
     .senderInput {
       position: relative;
@@ -751,8 +749,8 @@ defineExpose({ getDraft, clearDraft, clearCommandText, fillPrompt, fillQueuedMes
       display: flex;
       justify-content: flex-end;
       align-items: center;
-      gap: 6px;
-      padding: 4px 10px 8px;
+      gap: 4px;
+      padding: 2px 8px 6px;
 
       > .el-button {
         margin-left: 0;
@@ -761,17 +759,12 @@ defineExpose({ getDraft, clearDraft, clearCommandText, fillPrompt, fillQueuedMes
       .modelPopover {
         flex: 1;
         margin-right: auto;
-
-        .modelButton {
-          height: 30px;
-          padding: 0 8px;
-        }
       }
 
       .planButton {
         flex: none;
-        height: 26px;
-        padding: 0 8px;
+        height: 23px;
+        padding: 0 6px;
         border-radius: var(--el-border-radius-small);
         background: var(--el-color-warning-light-9);
         color: var(--el-text-color-regular);
@@ -791,10 +784,9 @@ defineExpose({ getDraft, clearDraft, clearCommandText, fillPrompt, fillQueuedMes
       }
 
       .voiceButton {
-        width: 32px;
-        height: 32px;
+        width: 28px;
+        height: 28px;
         flex-shrink: 0;
-        margin: 0;
         padding: 0;
         color: var(--el-text-color-secondary);
 
@@ -806,10 +798,9 @@ defineExpose({ getDraft, clearDraft, clearCommandText, fillPrompt, fillQueuedMes
       }
 
       .stopButton {
-        width: 32px;
-        height: 32px;
+        width: 28px;
+        height: 28px;
         flex-shrink: 0;
-        margin: 0;
         padding: 0;
         color: var(--el-text-color-regular);
       }
@@ -820,7 +811,6 @@ defineExpose({ getDraft, clearDraft, clearCommandText, fillPrompt, fillQueuedMes
         flex-shrink: 0;
         margin: 0;
         border: none;
-        border-radius: calc(var(--ui-radius) * 2);
       }
     }
   }

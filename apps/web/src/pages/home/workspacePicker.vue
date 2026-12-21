@@ -1,17 +1,17 @@
 <template>
-  <el-button v-if="!hideTrigger" class="workspaceButton" :class="{ unselected: !selectedDirectory }" text :icon="IconFolder" :loading="selecting" :disabled="loading || disabled" :title="selectedDirectory || '选择工作目录'" aria-label="选择工作目录" @click="chooseDirectory">
-    <span class="directoryName">{{ selectedDirectoryName }}</span>
+  <el-button v-if="!hideTrigger" class="workspaceButton" text :icon="IconFolder" :loading="selecting" :disabled="loading || disabled" :title="publicWeb ? selectedName || '选择项目' : selectedDirectory || '选择工作目录'" :aria-label="publicWeb ? '选择项目' : '选择工作目录'" @click="chooseDirectory">
+    <span class="directoryName">{{ publicWeb ? selectedName || '选择项目' : selectedDirectory ? selectedDirectory.split(/[\\/]/).filter(Boolean).at(-1) || selectedDirectory : '工作目录' }}</span>
     <component :is="dialogVisible ? IconChevronUp : IconChevronDown" :size="14" aria-hidden="true" />
   </el-button>
-  <el-dialog v-model="dialogVisible" :title="!publicWeb && isLocalMobile ? '选择手机工作目录' : '选择服务器工作目录'" width="min(680px, 92vw)" appendToBody :closeOnClickModal="!editing" :closeOnPressEscape="!editing" :showClose="!editing" @close="finishSelection?.(null)">
+  <projectPicker v-if="publicWeb" ref="projectPickerRef" :existingOnly="existingOnly" />
+  <el-dialog v-model="dialogVisible" :title="cloudStorage ? '选择云端工作目录' : !publicWeb && isLocalMobile ? '选择手机工作目录' : '选择服务器工作目录'" width="min(680px, 92vw)" appendToBody :closeOnClickModal="!editing" :closeOnPressEscape="!editing" :showClose="!editing" @close="finishSelection?.(null)">
     <div class="workspaceBrowser">
       <div class="directoryHeader">
         <el-button :icon="IconArrowLeft" circle :disabled="loading || editing || !listing?.path" aria-label="上一级目录" @click="loadDirectory(listing?.parent ?? '')" />
-        <el-text class="directoryPath" truncated :title="listing?.absolutePath">{{ !publicWeb && isLocalMobile ? '手机工作区' : '服务器工作区' }}{{ listing?.path ? ` / ${listing.path}` : '' }}</el-text>
+        <el-text class="directoryPath" truncated :title="cloudStorage ? undefined : listing?.absolutePath">{{ cloudStorage ? '云端存储' : !publicWeb && isLocalMobile ? '手机工作区' : '服务器工作区' }}{{ listing?.path ? ` / ${listing.path}` : '' }}</el-text>
         <el-button :icon="IconFolderPlus" :disabled="loading || editing || !listing || !!browseError" @click="manageEntry('mkdir')">新建文件夹</el-button>
       </div>
       <el-alert v-if="browseError" :title="browseError" type="error" :closable="false" />
-      <el-text v-if="listing && !listing.path && !browseError" class="rootHint" type="info" size="small">{{ translate("请先选择一个空文件夹作为工作目录，画布和素材会保存在这里。") }}</el-text>
       <el-table v-loading="loading" :data="listing?.entries ?? []" height="300" emptyText="当前目录为空">
         <el-table-column label="名称" minWidth="160">
           <template #default="{ row }">
@@ -29,7 +29,7 @@
     </div>
     <template #footer>
       <el-button :disabled="editing" @click="dialogVisible = false">取消</el-button>
-      <el-button type="primary" :disabled="loading || editing || !listing || !listing.path || !!browseError" @click="confirmDirectory">选择此目录</el-button>
+      <el-button type="primary" :disabled="loading || editing || !listing || !!browseError" @click="confirmDirectory">选择此目录</el-button>
     </template>
   </el-dialog>
 </template>
@@ -42,7 +42,9 @@ import { ElMessage, ElMessageBox } from "element-plus";
 import { IconFolder, IconFolderPlus, IconFile, IconChevronDown, IconChevronUp, IconArrowLeft } from "@tabler/icons-vue";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import { actualPlatform, isLocalMobile } from "@/lib/platform";
-import { currentUser, publicWeb } from "@/stores/multiTenant";
+import { cloudStorage, publicWeb } from "@/stores/multiTenant";
+import { useWorkspaceStore } from "@/stores/workspace";
+import projectPicker from "./projectPicker.vue";
 
 type WorkspaceEntry = { name: string; path: string; type: "file" | "directory" };
 type DirectoryListing = {
@@ -53,20 +55,19 @@ type DirectoryListing = {
 };
 
 const selectedDirectory = defineModel<string>({ default: "" });
-const props = defineProps<{ disabled?: boolean; hideTrigger?: boolean }>();
-const selectedDirectoryName = computed(() => {
-  if (!selectedDirectory.value) return translate("选择工作目录");
-  const name = selectedDirectory.value.split(/[\\/]/).filter(Boolean).at(-1) || selectedDirectory.value;
-  const userId = currentUser.value?.role === "user" ? currentUser.value.id : "";
-  // ACT: 兼容旧状态中误选账号工作区根目录；根目录不是项目目录，避免把内部 UUID 直接展示给用户。
-  return userId && name.toLowerCase() === userId.toLowerCase() ? (currentUser.value?.userName || translate("工作区根目录")) : name;
-});
+const props = defineProps<{ disabled?: boolean; hideTrigger?: boolean; existingOnly?: boolean }>();
 const dialogVisible = ref(false);
 const selecting = ref(false);
 const loading = ref(false);
 const editing = ref(false);
 const listing = ref<DirectoryListing>();
 const browseError = ref("");
+const projectPickerRef = ref<InstanceType<typeof projectPicker>>();
+const workspaceStore = useWorkspaceStore();
+const pickedNames = ref<Record<string, string>>({});
+// 多租户下目录参数是项目编号，按钮上显示项目名称：先取本次选择时得到的名称，再取项目列表里已有的名称。
+const selectedName = computed(() => pickedNames.value[selectedDirectory.value]
+  ?? [...workspaceStore.recentProjects, ...workspaceStore.recentScenes].find(item => item.directory === selectedDirectory.value)?.name ?? "");
 let finishSelection: ((directory: string | null) => void) | undefined;
 onBeforeUnmount(() => finishSelection?.(null));
 defineExpose({ chooseDirectory, selecting });
@@ -75,12 +76,21 @@ async function chooseDirectory(): Promise<string | null> {
   if (selecting.value || loading.value || props.disabled) return null;
   selecting.value = true;
   try {
-    if (!publicWeb.value && actualPlatform.isLocalDesktop) {
+    if (publicWeb.value) {
+      // 多租户下选的是登记在服务端的项目，返回的项目编号就是后续文件操作使用的目录参数。
+      const project = await projectPickerRef.value?.choose();
+      if (!project) return null;
+      pickedNames.value = { ...pickedNames.value, [project.id]: project.name };
+      selectedDirectory.value = project.id;
+      return project.id;
+    }
+    // 使用云端文件存储时工作目录在存储里：不弹本机的文件夹选择框，直接在下面的对话框里浏览。
+    if (!publicWeb.value && actualPlatform.isLocalDesktop && !cloudStorage.value) {
       const { data } = await axios.post<{ data: { directory: string | null } }>("/api/desktop/selectDirectory", null, { headers: { "x-toonflow-desktop": "1" } });
       if (data.data.directory) selectedDirectory.value = data.data.directory;
       return data.data.directory;
     }
-    if (!publicWeb.value) {
+    if (!publicWeb.value && !cloudStorage.value) {
       const { data } = await axios.post<{ code: number; data: { native: boolean; directory: string | null } }>("/api/workspaces/selectDirectory", null, { headers: { "x-toonflow-workspace": "1" } });
       if (data.data.native) {
         if (data.data.directory) selectedDirectory.value = data.data.directory;
@@ -137,10 +147,10 @@ async function manageEntry(action: "mkdir" | "rename" | "remove", entry?: Worksp
       const name = value.trim();
       if (action === "mkdir") {
         await files.mkdir(name);
-        await loadDirectory([directory.path, name].filter(Boolean).join("/"));
-        return;
+        // 新建后直接进入新文件夹，“选择此目录”选中的就是刚建的文件夹而不是它的上级。
+        return await loadDirectory([directory.path, name].filter(Boolean).join("/"));
       }
-      if (entry && name !== entry.name) await files.rename(entry.path, name);
+      else if (entry && name !== entry.name) await files.rename(entry.path, name);
       else return;
     }
     if (entry?.type === "directory") {
@@ -156,7 +166,7 @@ async function manageEntry(action: "mkdir" | "rename" | "remove", entry?: Worksp
 }
 
 function confirmDirectory() {
-  if (loading.value || editing.value || !listing.value || !listing.value.path || browseError.value) return;
+  if (loading.value || editing.value || !listing.value || browseError.value) return;
   selectedDirectory.value = listing.value.absolutePath;
   finishSelection?.(listing.value.absolutePath);
   dialogVisible.value = false;
@@ -166,15 +176,6 @@ function confirmDirectory() {
 <style lang="scss" scoped>
 .workspaceButton {
   max-width: min(340px, 100%);
-  height: var(--ui-control-md);
-  padding: 0 12px;
-  border-radius: 999px;
-
-  &.unselected {
-    border: 1px dashed var(--el-color-primary-light-5);
-    background: var(--el-color-primary-light-9);
-    color: var(--el-color-primary);
-  }
 
   :deep(> span) { min-width: 0; gap: 6px; }
   .directoryName { overflow: hidden; text-overflow: ellipsis; }
@@ -194,8 +195,6 @@ function confirmDirectory() {
     .directoryPath { flex: 1; min-width: 0; }
     .el-button { flex-shrink: 0; }
   }
-
-  .rootHint { line-height: 1.5; }
 
   .entryName {
     max-width: 100%;

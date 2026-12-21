@@ -1,7 +1,7 @@
 <template>
   <div class="providerList">
     <div class="itemList">
-      <toonflowProviderCard v-if="toonflowAccountToken" scope="text" :provider="customProviders.find(item => item.id.toLowerCase() === 'toonflow')" />
+      <toonflowProviderCard scope="text" :provider="customProviders.find(item => item.id.toLowerCase() === 'toonflow')" />
       <el-card v-for="item in visibleProviders" :key="item.id" class="providerItem" shadow="never">
         <div class="providerHeader">
           <div v-if="item.icon" class="providerMark" aria-hidden="true">
@@ -10,11 +10,12 @@
           <div class="providerInfo">
             <div class="providerHeading">
               <el-text class="providerName" tag="strong">{{ item.label }}</el-text>
+              <el-tag size="small" type="info" effect="plain">第三方</el-tag>
             </div>
             <el-text class="providerId" size="small" type="info" :title="item.id">{{ item.id }}</el-text>
           </div>
+          <providerSwitch scope="text" :providerId="item.id" :label="item.label" />
         </div>
-        <el-alert v-if="testResults[item.id]" class="providerAlert" :title="testResults[item.id]!.message" :type="testResults[item.id]!.ok ? 'success' : 'error'" :closable="true" showIcon @close="delete testResults[item.id]" />
         <div class="providerFooter">
           <div class="providerMeta">
             <el-tag v-if="getProviderVersion(item)" size="small" type="info" effect="plain">v{{ getProviderVersion(item) }}</el-tag>
@@ -25,8 +26,7 @@
             <el-popconfirm v-if="upgradeVersion(item)" title="升级会用新版替换此供应商的地址、请求头和模型列表，API Key 保留。确定升级？" width="280" confirmButtonText="升级" cancelButtonText="取消" @confirm="upgradeProvider(item)">
               <template #reference><el-button text type="warning" :icon="IconArrowUp" :loading="upgradingId === item.id" :disabled="busy">升级</el-button></template>
             </el-popconfirm>
-            <el-button text :icon="IconPlugConnected" :loading="testingId === item.id" :disabled="busy" @click="testConnection(item)">测试连接</el-button>
-            <el-button text :icon="IconEdit" :disabled="busy" @click="openProvider(item)">编辑</el-button>
+            <el-button text :icon="IconPencil" :disabled="busy" @click="openProvider(item)">编辑</el-button>
             <el-popconfirm title="确定删除此供应商及其模型？" confirmButtonText="删除" cancelButtonText="取消" @confirm="deleteProvider(item.id)">
               <template #reference><el-button text type="danger" :icon="IconTrash" :loading="deletingId === item.id" :disabled="busy">删除</el-button></template>
             </el-popconfirm>
@@ -42,13 +42,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, reactive, ref, shallowRef, type Component } from "vue";
-import axios from "axios";
+import { computed, defineAsyncComponent, ref, shallowRef, type Component } from "vue";
 import { ElMessage } from "element-plus";
-import { customProviders, saveSettings, toonflowAccountToken, type CustomProvider } from "@/stores/settings";
-import { IconPlus, IconEdit, IconTrash, IconArrowUp, IconPlugConnected } from "@tabler/icons-vue";
+import { customProviders, saveSettings, type CustomProvider } from "@/stores/settings";
+import { IconPlus, IconPencil, IconTrash, IconArrowUp } from "@tabler/icons-vue";
 import { getBuiltinSource, useBuiltinUpgrades, type BuiltinLanguageProvider } from "@/lib/builtinProviders";
 import toonflowProviderCard from "../../toonflowProviderCard.vue";
+import providerSwitch from "../../providerSwitch.vue";
 
 defineProps<{ visible?: boolean }>();
 const upgradeVersion = useBuiltinUpgrades("language");
@@ -57,9 +57,7 @@ const providerDialogVisible = ref(false);
 const editingProvider = ref<CustomProvider>();
 const deletingId = ref("");
 const upgradingId = ref("");
-const testingId = ref("");
-const testResults = reactive<Record<string, { ok: boolean; message: string }>>({});
-const busy = computed(() => !!deletingId.value || !!upgradingId.value || !!testingId.value);
+const busy = computed(() => !!deletingId.value || !!upgradingId.value);
 const visibleProviders = computed(() => customProviders.value.filter(item => item.id.toLowerCase() !== "toonflow"));
 
 function getProviderVersion(provider: CustomProvider) {
@@ -97,32 +95,6 @@ async function upgradeProvider(provider: CustomProvider) {
   } finally { upgradingId.value = ""; }
 }
 
-async function testConnection(provider: CustomProvider) {
-  if (busy.value) return;
-  testingId.value = provider.id;
-  delete testResults[provider.id];
-  try {
-    const { data } = await axios.post<{ code: number; data: { ok: boolean; latencyMs: number; message: string }; message?: string }>(
-      "/api/providers/test",
-      {
-        apiUrl: provider.apiUrl,
-        protocol: provider.protocol,
-        apiKey: provider.apiKey,
-        headers: provider.headers,
-        modelIds: provider.models.map(item => item.id),
-      },
-      { timeout: 35000 },
-    );
-    if (data.code !== 200 || !data.data) throw new Error(data.message || "测试连接失败");
-    testResults[provider.id] = { ok: data.data.ok, message: `${data.data.message}（${data.data.latencyMs} ms）` };
-  } catch (error) {
-    const message = axios.isAxiosError(error) ? error.response?.data?.message || error.message : error instanceof Error ? error.message : "测试连接失败";
-    testResults[provider.id] = { ok: false, message };
-  } finally {
-    testingId.value = "";
-  }
-}
-
 async function deleteProvider(id: string) {
   if (id.toLowerCase() === "toonflow" || busy.value) return;
   deletingId.value = id;
@@ -137,4 +109,4 @@ async function deleteProvider(id: string) {
 }
 </script>
 
-<style lang="scss" scoped src="../../providerList.scss"></style>
+<style lang="scss" scoped src="@toonflow/provider-web/providerList.scss"></style>

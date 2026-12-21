@@ -2,15 +2,6 @@ html:root {
   --ui-radius: 8px;
   --ui-radius-small: calc(var(--ui-radius) * 0.5);
   --ui-radius-large: calc(var(--ui-radius) * 1.5);
-  --ui-space-xs: 8px;
-  --ui-space-sm: 12px;
-  --ui-space-md: 16px;
-  --ui-space-lg: 24px;
-  --ui-space-xl: 32px;
-  --ui-space-section: 48px;
-  --ui-control-sm: 32px;
-  --ui-control-md: 36px;
-  --ui-control-lg: 42px;
   --el-border-radius-base: var(--ui-radius);
   --el-border-radius-small: var(--ui-radius-small);
   --td-radius-small: var(--ui-radius-small);
@@ -62,20 +53,6 @@ html:root {
 
   .el-dialog { --el-dialog-border-radius: var(--ui-radius-large); }
   .el-tag { --el-tag-border-radius: var(--ui-radius-small); }
-
-  :where(.el-dialog__footer) {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-    gap: 10px;
-
-    .el-button + .el-button { margin-left: 0; }
-  }
-}
-
-html:root .el-dialog__footer .el-button + .el-button {
-  margin-left: 0;
 }
 
 html,
@@ -86,6 +63,30 @@ body,
 
 * {
   box-sizing: border-box;
+}
+
+// 自定义标题栏盖在所有弹层之上，顶部的消息提示和通知整体下移一个标题栏高度，不被挡住；没有标题栏时高度为 0。
+// 位置由组件写在行内的 top 决定，这里用外边距叠加，叠放多条时的间距照旧；固定在底部的不受影响。
+.el-message,
+.el-notification {
+  margin-top: var(--titleBarHeight, 0px);
+}
+
+// 铺满窗口的弹层（弹窗遮罩、全屏弹窗、确认框、图片查看器）同样从标题栏下方开始，
+// 否则全屏弹窗的顶栏、贴近窗口高度的弹窗标题和关闭按钮会被标题栏盖住。
+// Element Plus 的组件样式在本文件之后加载，同权重会被它自己的 top: 0 盖回去，所以带上 html:root。
+html:root {
+  .el-overlay,
+  .el-overlay-dialog,
+  .el-overlay-message-box,
+  .el-image-viewer__wrapper {
+    top: var(--titleBarHeight, 0px);
+  }
+
+  // 遮罩自带 height: 100%，改了 top 后要交给 top 和 bottom 决定高度，否则底部会多出一截。
+  .el-overlay {
+    height: auto;
+  }
 }
 
 // ACT: 去掉 WebKit 列表标记，避免下拉选项内容下移后被裁剪。
@@ -123,7 +124,7 @@ body,
   }
 }
 
-.stream-markdown [data-stream-markdown="tooltip"] {
+#stream-markdown-overlay [data-stream-markdown="tooltip"] {
   z-index: var(--markdown-tooltip-z-index);
 }
 

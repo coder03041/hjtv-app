@@ -7,7 +7,6 @@ import { success } from "@/lib/responseFormat";
 const router = Router();
 
 export default router.post("/", validateFields({ path: z.string().min(1).max(4096), target: z.string().min(1).max(4096) }), async (req, res) => {
-  u.mcpControl.assertAppRequest(req, { allowSameOrigin: true });
   await u.assets.moveAsset(req.body.path, req.body.target);
   res.json(success());
 });

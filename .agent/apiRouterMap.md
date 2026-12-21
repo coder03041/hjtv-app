@@ -1,5 +1,7 @@
 # 当前 API Router 图谱
 
+> 2026-12-02 说明：本页是旧方案（私有端口加 `10888` 双入口、主机启动密钥、运行时开关）的快照。阶段一之后多租户只有一个入口，管理员与成员共用登录接口，`hostSession`、`user/host`、`login`、`logout`、`enabled`、`setup`、`status` 七个接口已删除。当前规则以 [multiTenant.md](multiTenant.md) 为准，本页尚未重写。
+
 根据 2026-11-05 当前工作区源码整理。描述实际代码分支，不把规划当作已经实现的能力。本次只生成文档，没有启动服务、调用模型或修改业务代码。
 
 若要判断“哪些功能真正接入多租户、哪些仍走旧链路”，请先看 [多租户功能接入清单](multiTenantCoverage.md)。本页只描述连接和调用走向，不能用 URL 前缀判断功能是否已完成租户化。
@@ -23,8 +25,8 @@
 ```mermaid
 flowchart TB
   desktop["桌面主窗口：原创作 Web"] --> local["127.0.0.1：随机端口<br/>桌面 gateway"]
-  browser["浏览器：原创作 Web"] --> server["独立 server：默认 3000<br/>可由 汇境TV_SERVER_PORT 配置"]
-  device["已配对设备／另一台 汇境TV"] --> remote["设备端 remoteConnection 代理"]
+  browser["浏览器：原创作 Web"] --> server["独立 server：默认 3000<br/>可由 TOONFLOW_SERVER_PORT 配置"]
+  device["已配对设备／另一台 Toonflow"] --> remote["设备端 remoteConnection 代理"]
   remote --> mobile["目标主机 mobileLink<br/>默认 43123，设备 Token"]
   local --> app["目标实例唯一的 Bun / Express app<br/>createApp 只创建一次"]
   server --> app
@@ -33,14 +35,14 @@ flowchart TB
   api --> models["原模型执行入口<br/>文本 SDK／媒体供应商 .ts"]
   api --> channel["channel 业务渠道<br/>账号／钱包／市场／社区／供应商来源"]
   api --> files["设置／项目／素材／任务／插件等工具"]
-  models --> upstream["第三方模型 API 或 汇境TV 云<br/>使用原配置的供应商凭据"]
-  channel --> cloud["汇境TV 云业务接口"]
+  models --> upstream["第三方模型 API 或 Toonflow 云<br/>使用原配置的供应商凭据"]
+  channel --> cloud["Toonflow 云业务接口"]
   files --> disk["settings.json、工作区、data 目录"]
 ```
 
 - 此时 `multiTenantAccess` 直接放行到旧业务链；各接口原有校验仍存在，不能理解为所有 API 无鉴权。
 - 四类模型已通过 Bun API 请求上游，浏览器不会因关闭多租户就直接调用付费模型。
-- 文本供应商来自 `settings.customProviders / 汇境TVProvider`；媒体复用 `data/providers/*.ts` 与 `mediaProviderConfigs`。没有多租户 SQL 钱包扣费，第三方／云端自己的收费照常存在。
+- 文本供应商来自 `settings.customProviders / toonflowProvider`；媒体复用 `data/providers/*.ts` 与 `mediaProviderConfigs`。没有多租户 SQL 钱包扣费，第三方／云端自己的收费照常存在。
 - 设备互联共享目标后端的既有能力和获准目录，不等同于用户／租户隔离。连接目标实例时，处理业务的是目标 app。
 - 开发环境的 Vite `/api`、`/mcp`、`/a2a` 代理指向默认 `3000`，也不另实现业务后端。
 
@@ -64,7 +66,7 @@ flowchart TB
   creation --> gateway["统一 modelGateway<br/>目录、别名路由、报价、预占、结算"]
   sql -.->|"读取有效配置"| gateway
   gateway --> thirdParty["平台供应商 → 第三方模型"]
-  gateway --> cloud["平台专用云凭据 → 汇境TV 云模型"]
+  gateway --> cloud["平台专用云凭据 → Toonflow 云模型"]
   gateway --> sql
   creation --> workspace["统一工作区授权／文件入口<br/>主机旧项目；普通账号独立目录"]
 ```
@@ -80,7 +82,7 @@ flowchart TB
   entry -->|"是，未登录"| login["userWeb 登录／注册"]
   entry -->|"是，已登录"| creation["原 creation App"]
   login --> auth["POST user/login 或 user/register<br/>注册受 registrationEnabled 控制"]
-  auth --> session["SQL 创作会话<br/>汇境TVWebSession Cookie"]
+  auth --> session["SQL 创作会话<br/>toonflowWebSession Cookie"]
   session --> creation
   native["本次桌面进程的原生 secret"] --> controlProof["控制口 POST /api/multiTenant/hostSession<br/>换主机管理 Cookie"]
   controlProof --> admin
@@ -138,7 +140,7 @@ flowchart TB
 | `ai` | 9 | 文本／媒体目录、生成、媒体报价、余额与任务 → AI／媒体工具 → 多租户时统一 gateway |
 | `assets` | 6 | 全局素材读写与预览 → 素材目录；普通账号未开放 |
 | `browser` | 2 | 浏览器工具状态与控制 → 服务端浏览器运行时 |
-| `channel` | 37 | 账号、社区、模型、供应商、插件、子账号、用户与钱包 → getChannel → 汇境TV 云业务 |
+| `channel` | 37 | 账号、社区、模型、供应商、插件、子账号、用户与钱包 → getChannel → Toonflow 云业务 |
 | `desktop` | 16 | 窗口、目录选择、更新等 → 桌面宿主能力与原生请求校验 |
 | `ext` | 6 | 扩展插件列表、内容、安装与控制 → 扩展目录与插件工具 |
 | `ffmpeg` | 6 | 媒体处理 → 共享 FFmpeg 能力与工作区文件 |
@@ -153,7 +155,7 @@ flowchart TB
 | `singleAgent` | 5 | 单 Agent 会话与流 → 同一 Agent runtime／模型执行能力 |
 | `skills` | 10 | 技能内容、安装与控制 → 技能目录与工具 |
 | `tools` | 7 | 工具插件与执行 → 工具运行时；模型工具继续进入统一模型／媒体链 |
-| `workspaces` | 14 | 项目目录、文件、预览等 → resolveWorkspace → 文件边界 → @汇境TV/file |
+| `workspaces` | 14 | 项目目录、文件、预览等 → resolveWorkspace → 文件边界 → @toonflow/file |
 
 另外有手工协议 `/mcp`、`/a2a/:name`，桌面／移动端壳层 `/api/connection/*`，移动端本地能力与独立 updateServer；它们不计入上述 216 个，详见清单附录。当前移动壳未调用 `startMultiTenantRuntime`，不能将它画成已支持晋升多租户主机。
 
@@ -170,13 +172,13 @@ flowchart TB
   catalog --> price["POST /api/ai/media/price"]
   catalog --> mediaRun["POST /api/ai/media/generate"]
   mediaRun --> status["POST /api/ai/media/tasks/status<br/>POST /api/ai/media/tasks/cancel"]
-  language --> source{"multiTenantEnabled"}
+  language --> source{"isEnabled()（运行模式）"}
   media --> source
   textRun --> source
   price --> source
   source -->|"关闭"| legacy["原供应商配置、目录与报价<br/>原 SDK / .ts 供应商执行"]
   source -->|"开启"| gateway["统一 modelGateway<br/>平台目录、路由、价格与账务"]
-  mediaRun --> mediaMode{"媒体请求：multiTenantEnabled"}
+  mediaRun --> mediaMode{"媒体请求：isEnabled()（运行模式）"}
   mediaMode -->|"关闭"| legacy
   mediaMode -->|"开启"| tasks["必经持久媒体任务<br/>无 taskId 也由后端创建并等待"]
   tasks --> gateway
@@ -195,18 +197,18 @@ flowchart TB
   snapshot --> reserve["统一 reserve / reserveSnapshot<br/>普通账号 SQL 预占；超管免内部钱包"]
   reserve --> execute{"按已冻结来源执行"}
   execute -->|"target=backend"| backend["平台第三方配置<br/>复用文本 SDK／媒体 .ts VM"]
-  execute -->|"target=汇境TVCloud"| cloud["平台专用云配置<br/>复用文本 SDK／云媒体供应商"]
+  execute -->|"target=toonflowCloud"| cloud["平台专用云配置<br/>复用文本 SDK／云媒体供应商"]
   backend --> provider["实际第三方模型服务"]
-  cloud --> 汇境TV["实际 汇境TV 云模型服务"]
+  cloud --> toonflow["实际 Toonflow 云模型服务"]
   provider --> outcome["可信用量、提交与交付证据<br/>统一 ModelOutcome"]
-  汇境TV --> outcome
+  toonflow --> outcome
   outcome --> finalize["gateway.finalize"]
   finalize --> settled["可信用量 → settled<br/>结算并归还预占差额"]
   finalize --> released["明确可释放且无交付 → released"]
   finalize --> held["结果未知／交付后缺用量／结算失败<br/>held：SQL 仍为 reserved"]
 ```
 
-`backend` 表示 Bun 直接请求平台配置的供应商，不代表模型在本机计算。真实上游费用由平台供应商账号／专用云凭据承担；内部用户售价与上游成本是两个字段。
+`backend` 表示 Bun 直接请求平台配置的供应商，不代表模型在本机计算。真实上游费用由平台供应商账号／专用云凭据承担；路由只记用户售价，不计算上游成本。
 
 | 环节 | 文本 | 图片／视频／音频 |
 | --- | --- | --- |
@@ -246,10 +248,10 @@ flowchart TB
 | 用户管理 | `GET users/list`、`POST users/create`、`PUT users/state`、`PUT users/password` | 普通账号列表、新增、启禁用、密码重置；不会分配旧项目 |
 | 供应商管理 | `GET providers/get`、`POST providers/inspect`、`PUT providers/save` | 平台供应商 source/config，沿用原供应商抽象 |
 | 专用云凭据 | `POST models/cloud` | 经 channel 获取／校验云供应商能力后加密持久化，无个人云 token 回退 |
-| 模型路由 | `GET models/get`、`GET models/available`、`PUT models/save` | 对外别名 → 实际模型／来源 |
-| 价格配置 | 同一 `models/get`、`models/save` | 路由的 salePrice／costPrice，不是另一套价格系统 |
+| 模型路由 | `GET models/get`、`GET models/available`、`PUT models/save`、`GET models/circuits` | 对外别名 → 按权重分档的多个转发目标；`circuits` 返回所有实例共用的熔断状态 |
+| 模型路由与价格（同一页） | 同一 `models/get`、`models/save` | 价格是路由的 salePrice（按量／阶梯／按次／按秒／规则匹配），没有 costPrice；未建路由的供应商模型在页面上按原名列为“未定价” |
 | 用户余额与账目 | `GET billing/user`、`POST billing/credit`、`POST billing/release` | 幂等充值、查询、带审计原因释放预占 |
-| 数据源映射 | `GET sourceMapping/get`、`PUT sourceMapping/save` | 供应商来源／插件／社区草稿，当前 `applied:false` |
+| 数据源映射 | `GET sourceMapping/get`、`PUT sourceMapping/save` | 插件／社区两项草稿，当前 `applied:false` |
 
 本表省略共同前缀 `/api/multiTenant/`，准确路径以[完整接口清单](apiRouterRoutes.md)为准。
 
@@ -263,34 +265,32 @@ adminWeb 当前管理上述已经接入的内容，并不等于所有旧平台�
 
 ```mermaid
 flowchart TB
-  settings["GET /api/settings/get<br/>PUT /api/settings/save"] --> identity{"请求身份与模式"}
-  identity -->|"独立模式"| global["data/settings.json<br/>原配置与 stores 项目列表"]
-  identity -->|"10888 超管"| scope["只读写主机创作白名单<br/>范围外平台字段保留"]
-  scope --> global
-  identity -->|"10888 普通账号"| personal["SQL 用户 settings<br/>revision CAS"]
-  management["账号／注册策略／模型／钱包／来源草稿"] --> orm["multiTenant/db → Drizzle"]
+  settings["GET /api/settings/get<br/>PUT /api/settings/save"] --> identity{"isEnabled()（运行模式）"}
+  identity -->|"单机"| global["data/settings.json<br/>原配置与 stores 项目列表"]
+  identity -->|"多租户（管理员与成员相同）"| personal["账号行的 settings 字段<br/>白名单字段＋revision 条件更新"]
+  management["账号／注册策略／模型／钱包／来源草稿"] --> orm["multiTenant/db → Kysely"]
   personal --> orm
-  datasource["data/multiTenant/dataSource.json"] -.-> orm
+  datasource["startup.json 的 database（数据库驱动）"] -.-> orm
   orm --> sqlite["默认：multiTenant.sqlite<br/>单实例"]
   orm --> mysql["可选：MySQL 8.0<br/>独立集中式数据库"]
   workspace["/api/workspaces/*"] --> access["resolveWorkspace<br/>归属＋真实路径＋文件边界"]
-  access --> old["超管：既有项目目录"]
-  access --> own["普通账号<br/>data/multiTenant/workspaces/userId/"]
-  tasks["媒体执行任务"] --> taskFiles["data/mediaTasks/...<br/>任务快照仍存文件"]
+  access --> old["单机：原有目录规则"]
+  access --> own["多租户成员（管理员没有项目）<br/>项目存储位置/账号编号/项目名"]
+  tasks["媒体执行任务"] --> taskFiles["多租户：multiTenant/mediaTasks/项目编号/<br/>任务快照仍存文件"]
   tasks --> generated["项目 assets/generated/...<br/>交付素材仍存文件"]
 ```
 
 | 存储 | 当前内容 |
 | --- | --- |
-| `settings.json` | 独立配置、平台启停、主机旧 stores；超管创作白名单沿原文件保存 |
-| SQL `multiTenantAdmin / multiTenantUser / multiTenantWebSession` | 超管、普通账号、创作会话；用户 settings 与 settingsRevision 在 User 表；管理会话另绑定当前进程 |
+| `settings.json` | 单机配置与 stores 项目列表；多租户下个人偏好不写这里，管理员与成员都存在账号行 |
+| SQL `multiTenantUser / multiTenantWebSession` | 账号（管理员与成员同表，按 `role` 区分）与会话；个人偏好 `settings`、`settingsRevision` 在 `multiTenantUser` 行；早期的 `multiTenantAdmin` 不再读取 |
 | SQL `multiTenantSettings` | 平台注册策略 registrationEnabled，不是用户偏好表 |
 | SQL `multiTenantModelRouting` | 路由、售价／成本、加密供应商／云配置、共享 revision |
 | SQL `multiTenantWallet / multiTenantBillingLedger` | 钱包、幂等充值、预占、结算、释放及审计 |
 | SQL `multiTenantSourceMapping` | 业务来源草稿与 revision，不是数据库连接信息 |
 | 工作区与 `data/mediaTasks` | 画布、素材、对话、任务文件；没有全量改为 SQL |
 
-主机创作白名单是 `ui/general/privacy/stores/helloCompleted/agentSystemPrompt/agentNodeTools`；普通账号只取前五项。主机保存有进程内队列但没有新增 CAS，不能把用户 SQL CAS 推广成“全部文件与配置都支持并发冲突检测”。
+多租户个人偏好的白名单是 `ui/general/privacy/stores/helloCompleted/mediaCostReminders/agentNodeTools/documentExtensions`，管理员与成员相同，白名单外的字段丢弃；单机保存有进程内队列，读取时在 `X-Toonflow-Settings-Revision` 返回按保存内容算的修订号，保存带 `expectedRevision` 才核对（不一致 `409`），不带的调用方照旧直接覆盖；不能把设置的条件更新推广成“全部文件与配置都支持并发冲突检测”。
 
 当前实现是超管＋普通账号隔离，尚无组织租户／成员／项目共享／稳定 projectId 登记的完整模型。MySQL 适配不等于已有分布式任务调度；媒体任务文件、进程内运行态和共享文件协调仍有单实例边界。
 
@@ -306,9 +306,10 @@ flowchart TB
 | `user/session` | 启动分流 | 查询 Web 会话 | 查询 Web 会话 |
 | `user/login/register/logout/host` | 403 | 账号入口自身校验；host 需原生 proof | 登录／注册／退出；无 proof 不能使用 host |
 | 统一模型目录、生成、媒体报价 | 403 | 允许，内部免扣 | 允许，消费本人钱包 |
-| 设置 get/save | 403 | 主机创作白名单 | 本人 SQL 白名单＋CAS |
+| 设置 get/save | 403 | 本人账号行白名单＋revision（与成员相同，后台“个人设置”页用） | 本人账号行白名单＋revision |
 | 工作区文件 | 403 | 旧项目及获准目录 | 仅本人根目录；reveal 不开放 |
 | 本人余额 | 403 | 返回空内部钱包 | 本人钱包／安全账目 |
+| 我的投稿 `GET market/own/list`、`POST market/own/withdraw` | 403 | 403（只有成员能用） | 本人投稿的状态与原因，撤回待审核的投稿 |
 | nodes get/files、ext list/read、tools get | 403 | 允许 | 精确只读入口允许 |
 | 社区六个只读接口 | 403 | 允许 | 精确只读入口允许 |
 | Agent、singleAgent、全局素材、FFmpeg、媒体预览等旧创作能力 | 403 | 仍受各自业务条件约束 | 403 |

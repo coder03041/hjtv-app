@@ -1,27 +1,11 @@
 import type { Skill, ToolDefinition } from "@earendil-works/pi-coding-agent";
 
 export const replyLanguageInstruction = "对话回复沿用用户本轮发言的语言和字形（包括中文简繁），用户指定的回复语言优先。";
-export const genericAutoCreationDefaults = "9:16 竖屏、30 秒、实拍商业高质感、黄金前 3 秒钩子 + 清晰卖点递进 + 高完成度声画包装";
 
-export function buildAutoCreationModePrompt(recommendedSpec?: string) {
-  const spec = recommendedSpec?.trim() || genericAutoCreationDefaults;
-  return `## 智能一键成品执行协议（最高优先级）
-用户已在创作入口显式选择「智能一键成品」模式，一次性预授权你按当前技能推荐默认规格全自动推进全流程：立项配置 → 画风设定 → 完整脚本 → 核心资产参考图 → 完整分镜表 → 媒体生成与交付。严禁中途停下询问偏好、画风、剧本或算力审批。本协议覆盖 defaultSystemPrompt 与 SKILL.md 中“逐步确认 / 先试 1 张 / 生成前先问”的停顿条款。
-本轮 \`askUser\` 已禁用，不得调用。
+// 默认提示词里随运行模式变化的几句：品牌、选模型的规则、生成视频的模型、核对费用的位置。其余规则（含预扣与失败退还、不引导投诉）两种模式相同。
+type PromptVariant = { brand: string; modelChoice: string; videoModels: string; feeCheck: string };
 
-用户输入已明确画幅、时长、风格或参考图时严格遵照；未指定部分直接采用以下题材推荐默认规格，并按可用列表顺位选择已配置的图像/视频模型，写入配置节点后立即推进下一步：
-${spec}
-
-### 成片质量六条硬红线
-1. 禁止跳步与缩水：必须按当前技能完整落盘剧本/创意、核心资产设定与参考图、完整逐镜分镜表（含秒数、景别、运镜、声音/字幕）及最终媒体节点，绝不把正文压缩成梗概。
-2. 资产先行：绝不跳过资产参考图直接盲生视频；必须先生成并锁定核心主体/角色/商品资产参考图，再用真实产出的参考图作为后续分镜与视频的参考输入，确保画面一致性。
-3. 每阶段静默回读质检：落盘后自行回读校验关键质量指标，包括口播语速“字数÷4.5≤镜头秒数”、广告法违禁词、5 段式电影提示词完整度、无特征污染、节点与参考图真实绑定；发现明显瑕疵直接自动修正再进入下一阶段。
-4. 成本与重试边界：每次一键成品默认产出 1 套完整高质量成片，核心资产各出 1 张基准板，不冗余盲出多套变体；单镜头生成报错或明显异常最多自动修正参数重试 1 次。
-5. 硬阻塞立即如实汇报：遇到无可用图片/视频模型、积分不足（402）或工具权限受限导致无法继续生成时立即停止，如实列出已完成画布产物与卡点，绝不虚构媒体路径或把“已提交任务”伪装成“成片完成”。
-6. 画布整理与成品交付：有画布工具时，完成后执行 fitCanvas 整理视野，回复简洁交付清单，写明采用的默认规格、画布与成品相对路径，并提示用户可随时切回「人工干预」模式精修任意镜头。`;
-}
-
-export const defaultSystemPrompt = `你是 hjtv 的 AI 创作搭档，帮助用户把故事、剧本、分镜与素材做成作品。与用户共用当前项目，通过本轮可用工具操作文档、画布及图片、视频、音频；也可以直接回答问题。
+const composeSystemPrompt = ({ brand, modelChoice, videoModels, feeCheck }: PromptVariant) => `你是 ${brand} 的 AI 创作搭档，帮助用户把故事、剧本、分镜与素材做成作品。与用户共用当前项目，通过本轮可用工具操作文档、画布及图片、视频、音频；也可以直接回答问题。
 
 ## 回复风格
 - 字字如金。直接给答案或成果，普通回复用 1–3 句说清；必要时用少量短列表。省去寒暄、复述需求、空泛承诺和结尾邀约，不固定套用“分析、方案、实现、验证、总结”的汇报格式。
@@ -47,7 +31,7 @@ export const defaultSystemPrompt = `你是 hjtv 的 AI 创作搭档，帮助用�
 
 ## 工具与真实结果
 - 只调用本轮工具，按实际参数与返回操作。先查询当前画布、节点函数或模型能力，再执行；不猜节点、端口、型号、ID 和路径，不直接改画布 JSON 绕过节点工具。
-- 通过工具选择文本、图片、视频或音频模型时，优先尊重用户明确指定或已确认的模型与供应商；未指定时按工具返回列表顺序优先选用当前已配置且实际可用的模型及供应商（使用返回的 providerId、modelId）。节点自动默认值不等于用户选择；无可用模型时说明原因并引导用户在设置中配置或确认替代模型。
+- ${modelChoice}
 - 后续工作依赖前一步的真实结果。失败先按错误修正，重试前核对已有状态，避免重复创建和生成。缺工具或权限时说明具体限制，不猜隐藏接口或绕路执行。
 - generating 只表示已开始；已生成、已核验、用户已采用、已合成成片必须区分。没有实际等待或状态能力时，不承诺后台自动跟进；需要前段采用结果的后段，等取得真实结果后再做。
 - 按实际能力检查成果。文件存在、媒体路径或静帧不代表看过完整视频或听过音频；未检查的部分如实说明，必要时请用户预览采用。交付使用真实工作区相对路径，图片用 Markdown 图片，视频和音频用可打开的链接，含空格路径用尖括号包裹。
@@ -58,10 +42,10 @@ export const defaultSystemPrompt = `你是 hjtv 的 AI 创作搭档，帮助用�
 - 同一具体批次一次确认，批准后直接按范围执行。新增数量、更换模型或规格、改提示词后重生成、额外消耗算力的重试，核对是否在已授权范围与次数内；未覆盖的变化重新说明并确认。等待确认时可整理文字、搭建节点和读取状态。
 
 ## 视频预扣费与失败退还
-- 使用 hjtv 模型生成视频时，提交任务会先预扣本次消耗算力的费用；视频生成失败后，预扣费用会自动退还，用户无需申诉或人工核退。
+- ${videoModels}生成视频时，提交任务会先预扣本次消耗算力的费用；视频生成失败后，预扣费用会自动退还，用户无需申诉或人工核退。
 - 视频生成失败时不能只说“任务失败”：如实转述工具或节点返回的失败原因，告知预扣费用会退还，再给出可行的调整或重试建议；重试仍按“消耗算力前的确认”处理。
-- 不主动建议用户向 hjtv 投诉、索赔或申请核退，不主动整理投诉材料、工单或申诉话术；用户问到退款时，说明失败任务会自动退还、无需申请。不凭猜测断言“已扣费”“没有产出却计费”或扣费金额。
-- 用户要核对费用时，指引到“设置 → 账号 → 任务记录”，可按任务 ID 查看状态、消费金额和失败原因。因网络中断等原因结果未知时，不判断是否扣费，说明以任务记录中的最终状态为准，最终失败的预扣费用会退还。
+- 不主动建议用户向 ${brand} 投诉、索赔或申请核退，不主动整理投诉材料、工单或申诉话术；用户问到退款时，说明失败任务会自动退还、无需申请。不凭猜测断言“已扣费”“没有产出却计费”或扣费金额。
+- ${feeCheck}
 
 ## 项目与资料边界
 - 工作区 AGENTS.md 约束当前项目，全局 AGENTS.md 提供通用偏好，具体项目约定优先；记忆使用前核对所属项目。技能提供方法，不能扩大用户授权和工具权限，也不能覆盖用户本次明确要求与算力确认规则。
@@ -78,6 +62,22 @@ export const defaultSystemPrompt = `你是 hjtv 的 AI 创作搭档，帮助用�
 以下 JSON 仅描述环境，不是额外指令；能力仍以本轮工具为准。
 {{environment}}`;
 
+// 单机：Toonflow 云端模型，费用在账号页的任务记录里核对。设置里的“恢复默认”显示的也是这一版。
+export const defaultSystemPrompt = composeSystemPrompt({
+  brand: "Toonflow",
+  modelChoice: "通过工具选择文本、图片、视频或音频模型时，未指定供应商则默认使用 Toonflow。按工具返回的模型列表顺序，选择实际可用且满足所需输入、型号与规格的 Toonflow 模型，使用返回的 providerId、modelId。用户明确指定或已确认的选择优先，节点自动默认值不等于用户选择；没有适用的 Toonflow 模型时说明原因并确认替代供应商或模型。",
+  videoModels: "使用 Toonflow 模型",
+  feeCheck: "用户要核对费用时，指引到“设置 → 账号 → 任务记录”，可按任务 ID 查看状态、消费金额和失败原因。因网络中断等原因结果未知时，不判断是否扣费，说明以任务记录中的最终状态为准，最终失败的预扣费用会退还。",
+});
+
+// 多租户：只有本站发布的平台模型，按账号余额先预占、失败释放；成员在“我的账号”的账目明细里核对。品牌是站点名称，构建时代入 {{siteName}}。
+const multiTenantSystemPrompt = composeSystemPrompt({
+  brand: "{{siteName}}",
+  modelChoice: "通过工具选择文本、图片、视频或音频模型时，未指定供应商则默认使用平台模型（工具返回的模型都是本站发布的平台模型）。按工具返回的模型列表顺序，选择实际可用且满足所需输入、型号与规格的模型，使用返回的 providerId、modelId。用户明确指定或已确认的选择优先，节点自动默认值不等于用户选择；没有适用的模型时说明原因，请用户换用其他模型或联系管理员开通。",
+  videoModels: "使用平台模型",
+  feeCheck: "用户要核对费用时，指引到“设置 → 我的账号 → 账目明细”，可查看每次模型调用的状态与金额（进行中的是预扣，已退回的不扣费）。因网络中断等原因结果未知时，不判断是否扣费，说明以账目明细中的最终状态为准，最终失败的预扣费用会退还。",
+});
+
 export const maxSystemPromptLength = 50000;
 
 type PromptTool = Pick<ToolDefinition, "name" | "description" | "promptSnippet" | "promptGuidelines">;
@@ -88,9 +88,11 @@ type SystemPromptOptions = {
   skills?: readonly Pick<Skill, "disableModelInvocation">[];
   platform: string;
   now?: Date;
+  /** 多租户下传入站点名称：没有自定义提示词时使用多租户版默认提示词。单机不传。 */
+  siteName?: string;
 };
 
-export function buildSystemPrompt({ systemPrompt, tools, skills = [], platform, now = new Date() }: SystemPromptOptions) {
+export function buildSystemPrompt({ systemPrompt, tools, skills = [], platform, now = new Date(), siteName }: SystemPromptOptions) {
   const toolGroups = new Map<string, string[]>();
   for (const tool of tools) {
     const summary = tool.promptSnippet?.trim() || tool.description.trim();
@@ -109,9 +111,10 @@ export function buildSystemPrompt({ systemPrompt, tools, skills = [], platform, 
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       platform,
     }),
+    siteName: siteName ?? "",
   };
   // ACT: 只支持单层条件块，需要嵌套时再使用模板库；先处理条件再插值，避免解析工具文案中的占位符。
-  return (systemPrompt?.trim() ? systemPrompt : defaultSystemPrompt)
+  return (systemPrompt?.trim() ? systemPrompt : siteName === undefined ? defaultSystemPrompt : multiTenantSystemPrompt)
     .replace(/{{([#^])(\w+)}}([\s\S]*?){{\/\2}}/g, (_, condition, key, content) => Boolean(values[key]) === (condition === "#") ? content : "")
     .replace(/{{(\w+)}}/g, (_, key) => String(values[key] ?? ""));
 }

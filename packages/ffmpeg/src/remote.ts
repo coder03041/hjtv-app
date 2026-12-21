@@ -18,17 +18,6 @@ export function serializeError(error: unknown) {
     : { name: "Error", message: String(error) };
 }
 
-export function tenantMediaHeaderBlocked(header: string) {
-  const normalized = header.replace(/^\uFEFF/, "");
-  const trimmed = normalized.trimStart();
-  const compact = normalized.replace(/\s+/g, "").toLowerCase();
-  return compact.startsWith("#extm3u")
-    || /^ffconcat(?:\s|$)/i.test(trimmed)
-    || compact.includes("<mpd")
-    || compact.includes("<?xml")
-    || /(?:^|\r?\n)v=0\r?\no=/.test(trimmed);
-}
-
 function invoke(command: FfmpegCommand, call: FfmpegCall, extra: unknown[] = []) {
   if ((inputNames.has(call.method) || outputNames.has(call.method)) && typeof call.args[0] !== "string") {
     throw new Error("浏览器 FFmpeg 输入、输出必须使用工作区文件路径");
@@ -43,7 +32,6 @@ export async function executeRemoteFfmpeg(
   request: BrowserFfmpegRequest,
   emit: (event: FfmpegRemoteEvent) => void,
   signal: AbortSignal,
-  beforeInvoke?: () => void | Promise<void>,
 ): Promise<void> {
   try {
     signal.throwIfAborted();
@@ -86,21 +74,17 @@ export async function executeRemoteFfmpeg(
       for (const event of ["progress", "stderr", "codecData", "filenames"] as const) {
         command.addListener(event, (...args: unknown[]) => send(event, args));
       }
-      void (async () => {
-        try {
-          signal.throwIfAborted();
-          await beforeInvoke?.();
-          signal.throwIfAborted();
-          if (queryNames.has(operation.method)) {
-            // ACT: fluent 未公开查询子进程；取消后等查询回调释放文件，不等待查询不会触发的 start。
-            invoke(command, operation, [(error: unknown, data: unknown) => error ? fail(error) : finish("result", [data])]);
-          } else {
-            invoke(command, operation);
-          }
-        } catch (error) {
-          fail(error);
+      try {
+        signal.throwIfAborted();
+        if (queryNames.has(operation.method)) {
+          // ACT: fluent 未公开查询子进程；取消后等查询回调释放文件，不等待查询不会触发的 start。
+          invoke(command, operation, [(error: unknown, data: unknown) => error ? fail(error) : finish("result", [data])]);
+        } else {
+          invoke(command, operation);
         }
-      })();
+      } catch (error) {
+        fail(error);
+      }
     });
   } catch (error) {
     emit({ event: "error", args: [serializeError(error)] });

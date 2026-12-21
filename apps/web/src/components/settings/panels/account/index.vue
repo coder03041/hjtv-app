@@ -2,13 +2,13 @@
   <div class="accountPanel">
     <div v-if="account" class="overview" :aria-busy="overviewLoading">
       <section class="profileCard" aria-label="当前账户">
-        <div class="profileIcon"><img :src="logoUrl" alt="hjtv" /></div>
+        <div class="profileIcon"><img :src="logoUrl" alt="Toonflow" /></div>
         <div class="profileInfo">
-          <h3>{{ account.nickname || "hjtv 账号" }}</h3>
+          <h3>{{ account.nickname || "Toonflow 账号" }}</h3>
           <p v-if="account.contact">{{ account.contact }}</p>
         </div>
         <div class="profileActions">
-          <el-button tag="a" href="https://api.huiyun-ai.cn/console/preview" target="_blank" rel="noopener noreferrer" text type="primary" :icon="IconExternalLink">更多账号信息</el-button>
+          <el-button tag="a" href="https://api.toonflow.net/console/preview" target="_blank" rel="noopener noreferrer" text type="primary" :icon="IconExternalLink">更多账号信息</el-button>
           <el-button text :icon="IconRefresh" :loading="overviewLoading" :disabled="loggingOut" @click="refreshAccount">刷新</el-button>
           <el-button text type="danger" :icon="IconLogout" :loading="loggingOut" @click="logout">退出登录</el-button>
         </div>
@@ -92,75 +92,60 @@
       </div>
     </div>
 
-    <div v-else class="overview">
-      <section class="profileCard" aria-label="当前账户">
-        <div class="profileIcon"><img :src="logoUrl" alt="hjtv" /></div>
-        <div class="profileInfo">
-          <h3>默认用户</h3>
-          <p>当前以本地免登录默认用户访问，可直接使用已配置的默认模型供应商。</p>
-        </div>
-        <div class="profileActions">
-          <el-button text type="primary" @click="showRemoteAuth = !showRemoteAuth">
-            {{ showRemoteAuth ? "收起远端登录" : "连接远端账号" }}
-          </el-button>
-        </div>
-      </section>
-
-      <section v-if="showRemoteAuth" class="authSection" aria-label="登录与注册">
-        <div class="authContent">
-          <header class="authHeader">
-            <div class="authLogo"><img :src="logoUrl" alt="hjtv" /></div>
-            <div class="authInfo">
-              <h3>hjtv</h3>
-              <p>连接私有化后端账号</p>
+    <section v-else class="authSection" aria-label="登录与注册">
+      <div class="authContent">
+        <header class="authHeader">
+          <div class="authLogo"><img :src="logoUrl" alt="Toonflow" /></div>
+          <div class="authInfo">
+            <h3>Toonflow</h3>
+            <p>登录后直接使用 Toonflow</p>
+          </div>
+          <el-segmented v-model="authTab" class="authTabs" :options="authOptions" :disabled="submitting" block aria-label="登录或注册" />
+        </header>
+        <el-form v-if="authTab === 'login'" class="authForm" labelPosition="top" :disabled="submitting" @submit.prevent="submitLogin">
+          <el-form-item label="手机号或邮箱">
+            <el-input v-model="loginForm.account" autocomplete="username" placeholder="请输入手机号或邮箱" />
+          </el-form-item>
+          <el-form-item label="密码">
+            <el-input v-model="loginForm.password" type="password" autocomplete="current-password" showPassword placeholder="请输入密码" />
+          </el-form-item>
+          <el-form-item label="图形验证码">
+            <div class="verificationRow">
+              <el-input v-model="loginForm.captcha" autocomplete="off" placeholder="请输入计算结果" aria-label="图形验证码" />
+              <el-button class="captchaButton" :class="{ captchaLoaded: !!captchaImage }" aria-label="刷新图形验证码" :icon="captchaImage ? undefined : IconRefresh" :loading="captchaLoading" @click="refreshCaptcha">
+                <img v-if="captchaImage" :src="captchaImage" alt="图形验证码" />
+                <span v-else>获取验证码</span>
+              </el-button>
             </div>
-            <el-segmented v-model="authTab" class="authTabs" :options="authOptions" :disabled="submitting" block aria-label="登录或注册" />
-          </header>
-          <el-form v-if="authTab === 'login'" class="authForm" labelPosition="top" :disabled="submitting" @submit.prevent="submitLogin">
-            <el-form-item label="手机号或邮箱">
-              <el-input v-model="loginForm.account" autocomplete="username" placeholder="请输入手机号或邮箱" />
-            </el-form-item>
-            <el-form-item label="密码">
-              <el-input v-model="loginForm.password" type="password" autocomplete="current-password" showPassword placeholder="请输入密码" />
-            </el-form-item>
-            <el-form-item label="图形验证码">
-              <div class="verificationRow">
-                <el-input v-model="loginForm.captcha" autocomplete="off" placeholder="请输入计算结果" aria-label="图形验证码" />
-                <el-button class="captchaButton" :class="{ captchaLoaded: !!captchaImage }" aria-label="刷新图形验证码" :icon="captchaImage ? undefined : IconRefresh" :loading="captchaLoading" @click="refreshCaptcha">
-                  <img v-if="captchaImage" :src="captchaImage" alt="图形验证码" />
-                  <span v-else>获取验证码</span>
-                </el-button>
-              </div>
-            </el-form-item>
-            <div class="authActions">
-              <el-button link type="primary" @click="forgotPasswordVisible = true">忘记密码</el-button>
-              <el-button class="submitButton" type="primary" nativeType="submit" :loading="submitting" :disabled="!loginReady">登录</el-button>
+          </el-form-item>
+          <div class="authActions">
+            <el-button link type="primary" @click="forgotPasswordVisible = true">忘记密码</el-button>
+            <el-button class="submitButton" type="primary" nativeType="submit" :loading="submitting" :disabled="!loginReady">登录</el-button>
+          </div>
+        </el-form>
+        <el-form v-else class="authForm" labelPosition="top" :disabled="submitting" @submit.prevent="submitRegister">
+          <el-form-item label="手机号">
+            <el-input v-model="registerForm.phone" autocomplete="tel" placeholder="请输入手机号" />
+          </el-form-item>
+          <el-form-item label="昵称">
+            <el-input v-model="registerForm.nickname" autocomplete="nickname" placeholder="请输入昵称" />
+          </el-form-item>
+          <el-form-item label="密码">
+            <el-input v-model="registerForm.password" type="password" autocomplete="new-password" showPassword placeholder="请输入密码" />
+          </el-form-item>
+          <el-form-item label="确认密码" :error="registerForm.confirmPassword && registerForm.confirmPassword !== registerForm.password ? '两次输入的密码不一致' : ''">
+            <el-input v-model="registerForm.confirmPassword" type="password" autocomplete="new-password" showPassword placeholder="请再次输入密码" />
+          </el-form-item>
+          <el-form-item label="短信验证码">
+            <div class="verificationRow">
+              <el-input v-model="registerForm.verificationCode" autocomplete="one-time-code" placeholder="请输入短信验证码" aria-label="短信验证码" />
+              <smsCodeButton :phone="registerForm.phone" :disabled="submitting" :visible="visible" />
             </div>
-          </el-form>
-          <el-form v-else class="authForm" labelPosition="top" :disabled="submitting" @submit.prevent="submitRegister">
-            <el-form-item label="手机号">
-              <el-input v-model="registerForm.phone" autocomplete="tel" placeholder="请输入手机号" />
-            </el-form-item>
-            <el-form-item label="昵称">
-              <el-input v-model="registerForm.nickname" autocomplete="nickname" placeholder="请输入昵称" />
-            </el-form-item>
-            <el-form-item label="密码">
-              <el-input v-model="registerForm.password" type="password" autocomplete="new-password" showPassword placeholder="请输入密码" />
-            </el-form-item>
-            <el-form-item label="确认密码" :error="registerForm.confirmPassword && registerForm.confirmPassword !== registerForm.password ? '两次输入的密码不一致' : ''">
-              <el-input v-model="registerForm.confirmPassword" type="password" autocomplete="new-password" showPassword placeholder="请再次输入密码" />
-            </el-form-item>
-            <el-form-item label="短信验证码">
-              <div class="verificationRow">
-                <el-input v-model="registerForm.verificationCode" autocomplete="one-time-code" placeholder="请输入短信验证码" aria-label="短信验证码" />
-                <smsCodeButton :phone="registerForm.phone" :disabled="submitting" :visible="visible" />
-              </div>
-            </el-form-item>
-            <el-button class="submitButton" type="primary" nativeType="submit" :loading="submitting" :disabled="!registerReady">注册</el-button>
-          </el-form>
-        </div>
-      </section>
-    </div>
+          </el-form-item>
+          <el-button class="submitButton" type="primary" nativeType="submit" :loading="submitting" :disabled="!registerReady">注册</el-button>
+        </el-form>
+      </div>
+    </section>
     <forgotPasswordDialog v-if="!account" v-model="forgotPasswordVisible" :phone="loginForm.account" @reset="onPasswordReset" />
   </div>
 </template>
@@ -170,8 +155,8 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { translate } from "@toonflow/i18n/vue";
 import { IconChartBar, IconCreditCard, IconExternalLink, IconGift, IconLogout, IconRefresh, IconWallet } from "@tabler/icons-vue";
-import logoUrl from "@toonflow/assets/logoMark.png";
-import type { Captcha, Login, PreviewData, UsageStatistics } from "@toonflow/server/channel";
+import logoUrl from "@toonflow/assets/logo.svg";
+import type { Captcha, Login, PreviewData, UsageStatistics } from "@toonflow/contracts/channel";
 import http from "@/lib/http";
 import { refreshToonflowProvider, saveSettings, settings, toonflowProviderError, toonflowProviderLoading } from "@/stores/settings";
 import smsCodeButton from "./smsCodeButton.vue";
@@ -224,7 +209,6 @@ const trendData = computed(() => {
 let previewRequest: AbortController | undefined;
 let usageRequest: AbortController | undefined;
 const authTab = ref("login");
-const showRemoteAuth = ref(false);
 const authOptions = [{ label: "登录", value: "login" }, { label: "注册", value: "register" }];
 const loginForm = reactive({ account: "", password: "", captcha: "" });
 const registerForm = reactive({ phone: "", nickname: "", password: "", confirmPassword: "", verificationCode: "" });
@@ -317,7 +301,7 @@ function refreshAccount() {
 }
 
 async function refreshCaptcha() {
-  if (props.visible === false || account.value || !showRemoteAuth.value || authTab.value !== "login") return;
+  if (props.visible === false || account.value || authTab.value !== "login") return;
   captchaRequest?.abort();
   const request = new AbortController();
   captchaRequest = request;
@@ -419,7 +403,6 @@ function clearForms() {
 watch([() => props.visible, account], ([visible, currentAccount]) => {
   if (visible === false || currentAccount) {
     forgotPasswordVisible.value = false;
-    showRemoteAuth.value = false;
     clearForms();
     authTab.value = "login";
   }
@@ -431,7 +414,7 @@ watch([() => props.visible, account], ([visible, currentAccount]) => {
 
 watch([() => props.visible, accountToken], refreshOverview, { immediate: true, flush: "sync" });
 
-watch([() => props.visible, () => !!account.value, showRemoteAuth, authTab], () => {
+watch([() => props.visible, () => !!account.value, authTab], () => {
   captchaRequest?.abort();
   captchaImage.value = "";
   originalCaptcha.value = "";
@@ -453,14 +436,13 @@ onBeforeUnmount(() => {
 
   .overview {
     display: grid;
-    gap: 20px;
+    gap: 16px;
 
     .profileCard {
       display: flex;
       align-items: center;
-      flex-wrap: wrap;
       gap: 14px;
-      padding: 20px;
+      padding: 18px;
       border: 1px solid var(--el-border-color-light);
       border-radius: var(--ui-radius-large);
       background: var(--el-fill-color-extra-light);
@@ -469,13 +451,8 @@ onBeforeUnmount(() => {
         display: flex;
         flex-shrink: 0;
         flex-wrap: wrap;
-        align-items: center;
         justify-content: flex-end;
-        gap: 8px;
         margin-left: auto;
-
-        .el-button { height: 36px; margin: 0; }
-        .el-button + .el-button { margin-left: 0; }
       }
 
       .profileIcon {
@@ -492,7 +469,7 @@ onBeforeUnmount(() => {
           height: 34px;
           object-fit: contain;
 
-          .dark & { filter: brightness(1.35) contrast(1.05); }
+          .dark & { filter: invert(1); }
         }
       }
 
@@ -507,7 +484,7 @@ onBeforeUnmount(() => {
 
     .accountTabs {
       display: grid;
-      gap: 20px;
+      gap: 16px;
       min-width: 0;
 
       .tabSwitch {
@@ -517,19 +494,19 @@ onBeforeUnmount(() => {
 
       .overviewContent {
         display: grid;
-        gap: 20px;
+        gap: 16px;
 
         .summaryGrid {
           display: grid;
           grid-template-columns: repeat(3, minmax(0, 1fr));
-          gap: 16px;
+          gap: 12px;
 
           .summaryCard {
             display: grid;
             justify-items: start;
-            gap: 16px;
+            gap: 14px;
             min-width: 0;
-            padding: 20px;
+            padding: 18px;
             border: 1px solid var(--el-border-color-light);
             border-radius: var(--ui-radius-large);
             background: var(--el-fill-color-extra-light);
@@ -553,16 +530,14 @@ onBeforeUnmount(() => {
 
             .rechargeButton {
               width: 100%;
-              height: 36px;
               min-height: 36px;
-              margin: 0;
               font-weight: 600;
             }
           }
         }
 
         .usageCard, .trendCard {
-          padding: 20px;
+          padding: 18px;
           border: 1px solid var(--el-border-color-light);
           border-radius: var(--ui-radius-large);
 
@@ -625,7 +600,7 @@ onBeforeUnmount(() => {
             height: 32px;
             object-fit: contain;
 
-            .dark & { filter: brightness(1.35) contrast(1.05); }
+            .dark & { filter: invert(1); }
           }
         }
 
@@ -688,9 +663,6 @@ onBeforeUnmount(() => {
           justify-content: space-between;
           align-self: end;
           gap: 16px;
-
-          .el-button { height: 36px; margin: 0; }
-          .el-button + .el-button { margin-left: 0; }
         }
       }
 

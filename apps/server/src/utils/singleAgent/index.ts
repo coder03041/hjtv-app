@@ -1,23 +1,20 @@
 import { dirname, join } from "node:path";
-import { lstat, mkdir, realpath, rm } from "@toonflow/file";
+import { mkdir, rm } from "@toonflow/file";
 import { t } from "@/lib/i18n";
+import { errorFromCause } from "@/lib/responseFormat";
 import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import type { AgentSession, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { QuestionContext } from "@toonflow/tools-scaffold/runtime";
-import { createAgentToolContext, isTenantPluginAllowed, isTenantToolAllowed } from "@/agent/tools";
+import { createAgentToolContext } from "@/agent/tools";
 import { createAgentModel } from "@/agent/runtime/model";
 import { configureAgentRequests } from "@/agent/runtime/requests";
 import { getToolResultText } from "@/agent/runtime/sessions";
-import { agentErrorDetails } from "@/agent/runtime/types";
 import { createQuestionContext, answerQuestion } from "@/agent/bridge/question";
 import { listTools, loadTool, validateToolConfig } from "@/utils/plugins/tools";
 import { listNodeServerTools, loadNodeServerTool } from "@/utils/plugins/nodes";
 import { browserRuntime } from "@/utils/browser";
 import conf from "@/utils/conf";
-import { isWithin } from "@/utils/workspace/files";
-import { currentIdentity } from "@/utils/multiTenant/context";
-import { isEnabled as isMultiTenantEnabled } from "@/utils/multiTenant/mode";
 import type { ThinkingLevel } from "@/lib/modelReasoning";
 import type { SingleAgentEvent, SingleAgentResult, SingleAgentStatus, SingleAgentToolDescriptor, SingleAgentToolReference, SingleAgentToolResult } from "./types";
 
@@ -42,8 +39,6 @@ type RunState = {
 type SingleSession = {
   id: string;
   cwd: string;
-  ownerUserId?: string;
-  ownerRole: "admin" | "user" | "standalone";
   workspaceAvailable: boolean;
   history: SessionManager;
   systemPrompt: string;
@@ -55,74 +50,10 @@ type SingleSession = {
 
 // ACT: 临时对话只保存在当前进程内，关闭后销毁；多进程部署需共享会话及回调通道。
 const sessions = new Map<string, SingleSession>();
-const accountIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-
-async function ensureTenantDirectory(parent: string, name: string) {
-  const path = join(parent, name);
-  await mkdir(path, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== "EEXIST") throw error;
-  });
-  const info = await lstat(path);
-  if (info.isSymbolicLink() || !info.isDirectory()) throw Object.assign(new Error("临时对话目录必须是普通目录"), { status: 403 });
-  const actual = await realpath(path);
-  if (!isWithin(parent, actual)) throw Object.assign(new Error("临时对话目录越出允许根目录"), { status: 403 });
-  return actual;
-}
-
-async function createTenantSessionDirectory(userId: string, sessionId: string) {
-  if (!accountIdPattern.test(userId)) throw Object.assign(new Error("临时对话账号身份无效"), { status: 403 });
-  const dataDirectory = await realpath(dirname(conf.path));
-  const multiTenantDirectory = await ensureTenantDirectory(dataDirectory, "multiTenant");
-  const singleAgentDirectory = await ensureTenantDirectory(multiTenantDirectory, "singleAgent");
-  const userDirectory = await ensureTenantDirectory(singleAgentDirectory, userId);
-  return ensureTenantDirectory(userDirectory, sessionId);
-}
-
-function assertSessionOwner(session: SingleSession) {
-  if (!isMultiTenantEnabled()) return;
-  const identity = currentIdentity();
-  if (!identity) throw Object.assign(new Error("请先登录 hjtv"), { status: 401 });
-  if (identity.role !== "admin" && (session.ownerRole !== "user" || session.ownerUserId !== identity.id)) {
-    throw Object.assign(new Error("无权访问此临时对话"), { status: 403 });
-  }
-}
-
-function samePath(left: string, right: string) {
-  return process.platform === "win32" ? left.toLowerCase() === right.toLowerCase() : left === right;
-}
-
-async function verifySessionTempDirectory(session: SingleSession) {
-  if (session.ownerRole === "user" && (!session.ownerUserId || !accountIdPattern.test(session.ownerUserId))) {
-    throw Object.assign(new Error("临时对话目录归属无效"), { status: 403 });
-  }
-  const dataDirectory = await realpath(dirname(conf.path));
-  const segments = session.ownerRole === "user"
-    ? ["multiTenant", "singleAgent", session.ownerUserId!, session.id]
-    : ["singleAgent", session.id];
-  let current = dataDirectory;
-  for (const [index, segment] of segments.entries()) {
-    current = join(current, segment);
-    const info = await lstat(current).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT" && index === segments.length - 1) return null;
-      throw error;
-    });
-    if (!info) return undefined;
-    if (info.isSymbolicLink() || !info.isDirectory()) {
-      throw Object.assign(new Error("临时对话目录路径无效或包含符号链接"), { status: 403 });
-    }
-    const actual = await realpath(current);
-    if (!samePath(actual, current) || !isWithin(dataDirectory, actual)) {
-      throw Object.assign(new Error("临时对话目录越出允许范围"), { status: 403 });
-    }
-  }
-  if (!samePath(current, session.cwd)) throw Object.assign(new Error("临时对话目录归属不匹配"), { status: 403 });
-  return current;
-}
 
 function getSession(sessionId: string) {
   const session = sessions.get(sessionId);
   if (!session || session.closed) throw Object.assign(new Error("临时对话不存在或已关闭"), { status: 404 });
-  assertSessionOwner(session);
   return session;
 }
 
@@ -183,22 +114,10 @@ export async function create(options: {
 }, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const id = crypto.randomUUID();
-  const identity = currentIdentity();
-  const multiTenantEnabled = isMultiTenantEnabled();
-  if (multiTenantEnabled && !identity) throw Object.assign(new Error("请先登录 hjtv"), { status: 401 });
-  const ownerRole: SingleSession["ownerRole"] = !multiTenantEnabled
-    ? "standalone" : identity?.role === "admin" ? "admin" : "user";
-  const tenantUser = ownerRole === "user";
-  const tenantUserId = tenantUser ? identity?.id : undefined;
-  if (tenantUser && !tenantUserId) throw Object.assign(new Error("请先登录 hjtv"), { status: 401 });
-  const dataDirectory = await realpath(dirname(conf.path));
-  const cwd = options.directory ?? (tenantUser
-    ? await createTenantSessionDirectory(tenantUserId!, id)
-    : join(dataDirectory, "singleAgent", id));
-  if (!options.directory && !tenantUser) await mkdir(cwd, { recursive: true, mode: 0o700 });
+  const cwd = options.directory ?? join(dirname(conf.path), "singleAgent", id);
+  if (!options.directory) await mkdir(cwd, { recursive: true });
   const session: SingleSession = {
-    id, cwd, ownerUserId: multiTenantEnabled ? identity?.id : undefined, ownerRole,
-    workspaceAvailable: !!options.directory, history: SessionManager.inMemory(cwd),
+    id, cwd, workspaceAvailable: !!options.directory, history: SessionManager.inMemory(cwd),
     systemPrompt: options.systemPrompt ?? "", tools: [], closed: false,
   };
   sessions.set(id, session);
@@ -220,9 +139,6 @@ export async function create(options: {
       if (typeof reference !== "string" && "name" in reference) definitions = [createClientTool(session, reference)];
       else {
         const pluginName = typeof reference === "string" ? reference : "node" in reference ? reference.node : reference.plugin;
-        if (tenantUser && !isTenantPluginAllowed(pluginName, pluginName)) {
-          throw Object.assign(new Error(`普通账号无权加载工具插件 ${pluginName}`), { status: 403 });
-        }
         let loaded: Awaited<ReturnType<typeof loadNodeServerTool>>;
         if ((typeof reference !== "string" && "node" in reference)
           || (typeof reference === "string" && (nodeServices ??= await listNodeServerTools()).some(service => service.name === pluginName))) loaded = await loadNodeServerTool(pluginName);
@@ -234,13 +150,7 @@ export async function create(options: {
           loaded = { ...tool, config: validateToolConfig(tool.plugin, info.config) };
         }
         const { plugin, metadata } = loaded;
-        if (tenantUser && !isTenantPluginAllowed(pluginName, metadata.displayName, metadata)) {
-          throw Object.assign(new Error(`普通账号无权加载工具插件 ${metadata.displayName}`), { status: 403 });
-        }
         definitions = await plugin.createTools({ ...context, config: loaded.config });
-        if (tenantUser && definitions.some(tool => !isTenantToolAllowed(tool as ToolDefinition & { type?: unknown }))) {
-          throw Object.assign(new Error(`普通账号无权加载工具插件 ${metadata.displayName}`), { status: 403 });
-        }
         const selected = typeof reference === "string" ? undefined : reference.names;
         if (selected?.some(name => !definitions.some(tool => tool.name === name))) throw Object.assign(new Error(t`插件 ${pluginName} 未提供所选工具`), { status: 400 });
         definitions = definitions.filter(tool => !selected || selected.includes(tool.name)).map(tool => ({
@@ -360,7 +270,6 @@ export async function run(options: {
     const toolBlocks = new Map<string, string>();
     // 阈值压缩失败不让本轮作废（上下文可能仍装得下）；只有模型请求随后也失败时，把压缩失败原因一并报出。
     let compactionError: string | undefined;
-    let modelErrorDetails: ReturnType<typeof agentErrorDetails> = {};
     session.subscribe(event => {
       if (event.type === "compaction_start" || event.type === "compaction_end") {
         send({ type: "compaction", active: event.type === "compaction_start" });
@@ -384,7 +293,6 @@ export async function run(options: {
         }
       }
       if (event.type === "message_end" && event.message.role === "assistant") {
-        if (event.message.stopReason === "error") modelErrorDetails = agentErrorDetails(event.message);
         const toolStatus = event.message.stopReason === "error" || event.message.stopReason === "aborted" ? "interrupted" : "running";
         event.message.content.forEach((part, index) => {
           const blockId = `${messageIndex}:${index}`;
@@ -414,17 +322,11 @@ export async function run(options: {
     const reply = session.messages.findLast(message => message.role === "assistant");
     if (!reply || reply.role !== "assistant") throw new Error("模型未返回回复");
     const withCompactionError = (message: string) => compactionError ? `${message}（${compactionError}）` : message;
-    if (reply.stopReason === "error" || reply.stopReason === "aborted") {
-      throw Object.assign(new Error(withCompactionError(reply.errorMessage || "模型请求失败")), reply.stopReason === "error" ? modelErrorDetails : {});
-    }
+    if (reply.stopReason === "error" || reply.stopReason === "aborted") throw new Error(withCompactionError(reply.errorMessage || "模型请求失败"));
     if (reply.stopReason === "length") throw new Error(withCompactionError("模型回复因长度限制被截断，未能完整生成回答。"));
     send({ type: "complete", text: reply.content.filter(part => part.type === "text").map(part => part.text).join("\n"), toolResults });
   } catch (error) {
-    send({
-      type: "error",
-      message: active.controller.signal.aborted ? "本次回复已停止" : error instanceof Error ? error.message : "临时对话执行失败",
-      ...agentErrorDetails(active.controller.signal.aborted ? undefined : error),
-    });
+    send({ type: "error", message: active.controller.signal.aborted ? "本次回复已停止" : error instanceof Error ? errorFromCause(error).message : "临时对话执行失败" });
   } finally {
     active.controller.signal.removeEventListener("abort", stopSdk);
     signal?.removeEventListener("abort", abort);
@@ -495,7 +397,6 @@ export function assertWorkspaceBrowserAccess(browserSessionId: string) {
 export async function close(sessionId: string) {
   const session = sessions.get(sessionId);
   if (!session) return;
-  assertSessionOwner(session);
   if (session.closing) return session.closing;
   session.closed = true;
   const active = session.active;
@@ -509,11 +410,7 @@ export async function close(sessionId: string) {
     } finally {
       sessions.delete(sessionId);
       // 仅清理 create 分配的私有目录，用户提供的工作区由用户管理。
-      if (!session.workspaceAvailable) {
-        assertSessionOwner(session);
-        const target = await verifySessionTempDirectory(session);
-        if (target) await rm(target, { recursive: true, force: true });
-      }
+      if (!session.workspaceAvailable) await rm(join(dirname(conf.path), "singleAgent", session.id), { recursive: true, force: true });
     }
   })();
   return session.closing;

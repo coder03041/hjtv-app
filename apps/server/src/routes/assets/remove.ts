@@ -7,7 +7,6 @@ import { success } from "@/lib/responseFormat";
 const router = Router();
 
 export default router.delete("/", validateFields({ path: z.string().min(1).max(4096) }), async (req, res) => {
-  u.mcpControl.assertAppRequest(req, { allowSameOrigin: true });
   await u.assets.removeAsset(req.body.path);
   res.json(success());
 });

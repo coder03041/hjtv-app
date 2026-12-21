@@ -1,59 +1,55 @@
 <template>
-  <div class="homeAccountWrap">
-    <pointsBalancePill :collapsed="collapsed" @openAccount="emit('openAccount')" />
-    <div class="homeAccount" :class="{ collapsed }">
-      <el-dropdown class="accountDropdown" trigger="click" placement="top-start" popperClass="homeAccountMenu" @command="handleCommand" @visibleChange="(opened: boolean) => { if (opened) refreshBalance(); }">
-        <button class="accountTrigger" type="button" :aria-label="loggedIn ? '账号与余额' : '更多'" :title="loggedIn ? accountName : '更多'" aria-haspopup="menu">
-          <span v-if="loggedIn" class="accountInfo">
-            <span class="accountName">{{ accountName }}</span>
-            <span v-if="showBalance" class="accountBalance" :title="balanceError || balanceText"><span>余额</span><span>{{ balanceText || '—' }}</span></span>
-          </span>
-          <icon-dots v-else class="moreIcon" :size="18" aria-hidden="true" />
-          <span v-if="!loggedIn" class="moreLabel">更多</span>
-          <icon-chevron-up v-if="loggedIn" class="accountChevron" :size="14" aria-hidden="true" />
-        </button>
-        <template #dropdown>
-          <el-dropdown-menu>
-            <el-dropdown-item class="accountMenuItem" :icon="IconSettings" command="settings">设置</el-dropdown-item>
-            <el-dropdown-item v-if="!publicWeb" class="accountMenuItem" :class="{ connected: deviceHubEnabled || mobileConnection.online === true }" command="deviceLink" :icon="deviceHubEnabled || mobileConnection.mode === 'remote' ? IconDeviceDesktop : IconQrcode">
-              <span>{{ mobileConnectionLabel }}</span>
-            </el-dropdown-item>
-            <el-dropdown-item v-if="canLogout" class="accountMenuItem" :icon="IconLogout" command="logout" :disabled="loggingOut">退出登录</el-dropdown-item>
-            <el-dropdown-item v-else class="accountMenuItem" :icon="IconLogin" command="account">账号设置</el-dropdown-item>
-          </el-dropdown-menu>
-        </template>
-      </el-dropdown>
-      <el-badge v-if="updateDownloading || hasDesktopUpdate" class="updateBadge" isDot :hidden="updateDownloading">
-        <el-button v-if="updateDownloading" class="updateButton" type="primary" plain size="small" loading title="正在下载" aria-label="正在下载" @click="emit('openUpdate')">
-          <span class="updateLabel">{{ updatePercentage === undefined ? "正在下载" : `${updatePercentage}%` }}</span>
-        </el-button>
-        <el-button v-else class="updateButton" type="primary" plain size="small" :icon="IconDownload" title="发现新版本" aria-label="发现新版本" @click="emit('openUpdate')"><span class="updateLabel">新版</span></el-button>
-      </el-badge>
-    </div>
+  <div class="homeAccount" :class="{ collapsed }">
+    <el-dropdown class="accountDropdown" trigger="click" placement="top-start" popperClass="homeAccountMenu" @command="handleCommand" @visibleChange="(opened: boolean) => { if (opened) refreshBalance(); }">
+      <button class="accountTrigger" type="button" :aria-label="loggedIn ? '账号与余额' : '更多'" :title="loggedIn ? accountName : '更多'" aria-haspopup="menu">
+        <span v-if="loggedIn" class="accountInfo">
+          <span class="accountName">{{ accountName }}</span>
+          <span v-if="showBalance" class="accountBalance" :title="balanceError || balanceText"><span>余额</span><span>{{ balanceText || '—' }}</span></span>
+        </span>
+        <icon-dots v-else class="moreIcon" :size="18" aria-hidden="true" />
+        <span v-if="!loggedIn" class="moreLabel">更多</span>
+        <icon-chevron-up v-if="loggedIn" class="accountChevron" :size="14" aria-hidden="true" />
+      </button>
+      <template #dropdown>
+        <el-dropdown-menu>
+          <el-dropdown-item class="accountMenuItem" :icon="IconSettings" command="settings">设置</el-dropdown-item>
+          <el-dropdown-item v-if="!publicWeb" class="accountMenuItem" :class="{ connected: deviceHubEnabled || mobileConnection.online === true }" command="deviceLink" :icon="deviceHubEnabled || mobileConnection.mode === 'remote' ? IconDeviceDesktop : IconQrcode">
+            <span>{{ mobileConnectionLabel }}</span>
+          </el-dropdown-item>
+          <el-dropdown-item v-if="!publicWeb" class="accountMenuItem" :icon="IconBrandGithub" command="github">Github</el-dropdown-item>
+          <el-dropdown-item v-if="loggedIn" class="accountMenuItem" :icon="IconLogout" command="logout" :disabled="loggingOut">退出登录</el-dropdown-item>
+          <el-dropdown-item v-else class="accountMenuItem" :icon="IconLogin" command="account">登录</el-dropdown-item>
+        </el-dropdown-menu>
+      </template>
+    </el-dropdown>
+    <el-badge v-if="updateDownloading || hasDesktopUpdate" class="updateBadge" isDot :hidden="updateDownloading">
+      <el-button v-if="updateDownloading" class="updateButton" type="primary" plain size="small" loading title="正在下载" aria-label="正在下载" @click="emit('openUpdate')">
+        <span class="updateLabel">{{ updatePercentage === undefined ? "正在下载" : `${updatePercentage}%` }}</span>
+      </el-button>
+      <el-button v-else class="updateButton" type="primary" plain size="small" :icon="IconDownload" title="发现新版本" aria-label="发现新版本" @click="emit('openUpdate')"><span class="updateLabel">新版</span></el-button>
+    </el-badge>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onActivated, onBeforeUnmount, onDeactivated, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
-import { IconDeviceDesktop, IconDownload, IconLogin, IconLogout, IconQrcode, IconSettings } from "@tabler/icons-vue";
+import { IconBrandGithub, IconDeviceDesktop, IconDownload, IconLogin, IconLogout, IconQrcode, IconSettings } from "@tabler/icons-vue";
 import { locale, translate } from "@toonflow/i18n/vue";
-import type { Login, PreviewData } from "@toonflow/server/channel";
+import type { Login, PreviewData } from "@toonflow/contracts/channel";
 import http from "@/lib/http";
-import { multiTenantEnabled, saveSettings, settings, toonflowAccountToken } from "@/stores/settings";
+import { saveSettings, settings, toonflowAccountToken } from "@/stores/settings";
 import { currentUser, publicWeb } from "@/stores/multiTenant";
+import { useTenantIndicator } from "@/pages/multiTenant/tenantUi";
 import { desktopUpdateAction, desktopUpdateSnapshot, hasDesktopUpdate } from "@/stores/desktopUpdate";
 import { deviceHubEnabled, mobileConnection, mobileConnectionLabel } from "@/lib/mobile";
-import pointsBalancePill from "@/components/pointsBalancePill.vue";
 
 defineProps<{ collapsed: boolean }>();
 const emit = defineEmits<{ openSettings: []; openAccount: []; openUpdate: []; openDeviceLink: [] }>();
-const loggedIn = computed(() => publicWeb.value ? !!currentUser.value : true);
-const canLogout = computed(() => publicWeb.value ? !!currentUser.value : !!toonflowAccountToken.value);
-const accountName = computed(() => (publicWeb.value
-  ? currentUser.value?.userName
-  : (settings.value.toonflowAccount as Partial<Login> | null)?.info?.userName || translate("默认用户")) || translate("未登录"));
-const showBalance = computed(() => !publicWeb.value && !multiTenantEnabled.value && !!toonflowAccountToken.value);
+const loggedIn = computed(() => publicWeb.value ? !!currentUser.value : !!toonflowAccountToken.value);
+const accountName = computed(() => (publicWeb.value ? currentUser.value?.userName : (settings.value.toonflowAccount as Partial<Login> | null)?.info?.userName) || translate("未登录"));
+const readBalance = useTenantIndicator("home.balance");
+const showBalance = computed(() => loggedIn.value && (!publicWeb.value || !!readBalance.value));
 const updateDownloading = computed(() => desktopUpdateAction.value === "download"
   || (!!desktopUpdateSnapshot.value?.updating && !desktopUpdateSnapshot.value.updateReady));
 const updatePercentage = computed(() => {
@@ -66,6 +62,10 @@ const loggingOut = ref(false);
 const moneyFormat = computed(() => new Intl.NumberFormat(locale.value, { style: "currency", currency: "CNY", minimumFractionDigits: 0, maximumFractionDigits: 2 }));
 let controller: AbortController | undefined;
 
+function indicatorChanged(event: Event) {
+  if ((event as CustomEvent).detail === "home.balance" && readBalance.value) void refreshBalance();
+}
+
 async function refreshBalance() {
   controller?.abort();
   if (!showBalance.value || document.hidden) return;
@@ -73,9 +73,16 @@ async function refreshBalance() {
   controller = request;
   balanceError.value = "";
   try {
-    const token = toonflowAccountToken.value;
-    const result = await http<PreviewData>({ method: "GET", url: "/api/channel/account/getPreviewData", signal: request.signal, headers: { Authorization: `Bearer ${token}` } });
-    if (!request.signal.aborted && toonflowAccountToken.value === token) balanceText.value = moneyFormat.value.format(result.totalPoints);
+    if (publicWeb.value) {
+      const read = readBalance.value;
+      if (!read) return;
+      const result = await read(request.signal);
+      if (!request.signal.aborted && readBalance.value === read) balanceText.value = result.text;
+    } else {
+      const token = toonflowAccountToken.value;
+      const result = await http<PreviewData>({ method: "GET", url: "/api/channel/account/getPreviewData", signal: request.signal, headers: { Authorization: `Bearer ${token}` } });
+      if (!request.signal.aborted && toonflowAccountToken.value === token) balanceText.value = moneyFormat.value.format(result.totalPoints);
+    }
   } catch (error) {
     if (!request.signal.aborted) balanceError.value = error instanceof Error ? error.message : translate("加载余额失败，请刷新重试");
   }
@@ -85,11 +92,12 @@ async function handleCommand(command: string) {
   if (command === "settings") emit("openSettings");
   if (command === "account") emit("openAccount");
   if (command === "deviceLink") emit("openDeviceLink");
+  if (command === "github") window.open("https://github.com/HBAI-Ltd/Toonflow-app", "_blank", "noopener,noreferrer");
   if (command !== "logout" || loggingOut.value) return;
   loggingOut.value = true;
   try {
     if (publicWeb.value) {
-      await http({ method: "POST", url: "/api/multiTenant/user/logout" });
+      await http({ method: "POST", url: "/api/multiTenant/logout" });
       window.location.reload();
     } else {
       const token = toonflowAccountToken.value;
@@ -103,30 +111,33 @@ async function handleCommand(command: string) {
   }
 }
 
-watch([publicWeb, toonflowAccountToken, multiTenantEnabled, locale], () => {
+watch([publicWeb, currentUser, toonflowAccountToken, locale, readBalance], () => {
   controller?.abort();
   balanceText.value = "";
   balanceError.value = "";
   void refreshBalance();
-}, { immediate: true, flush: "sync" });
-window.addEventListener("focus", refreshBalance);
-document.addEventListener("visibilitychange", refreshBalance);
+}, { flush: "sync" });
+// 首页常驻：只在首页显示时随窗口获得焦点刷新余额，每次回到首页（包括第一次进入）刷新一次。
+onActivated(() => {
+  void refreshBalance();
+  window.addEventListener("toonflow:tenant-indicator-changed", indicatorChanged);
+  window.addEventListener("focus", refreshBalance);
+  document.addEventListener("visibilitychange", refreshBalance);
+});
+onDeactivated(() => {
+  window.removeEventListener("toonflow:tenant-indicator-changed", indicatorChanged);
+  window.removeEventListener("focus", refreshBalance);
+  document.removeEventListener("visibilitychange", refreshBalance);
+});
 onBeforeUnmount(() => {
   controller?.abort();
+  window.removeEventListener("toonflow:tenant-indicator-changed", indicatorChanged);
   window.removeEventListener("focus", refreshBalance);
   document.removeEventListener("visibilitychange", refreshBalance);
 });
 </script>
 
 <style lang="scss" scoped>
-.homeAccountWrap {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-}
-
 .homeAccount {
   display: flex;
   align-items: center;
@@ -138,20 +149,19 @@ onBeforeUnmount(() => {
   .accountTrigger {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     width: 100%;
     min-width: 0;
     min-height: 48px;
-    padding: 8px 10px;
+    padding: 8px;
     border: 0;
-    border-radius: var(--ui-radius-large);
+    border-radius: var(--ui-radius);
     background: transparent;
     color: var(--el-text-color-primary);
     font: inherit;
     font-size: 13px;
     text-align: start;
     cursor: pointer;
-    transition: background-color 0.18s;
 
     .accountInfo {
       display: grid;
@@ -166,13 +176,12 @@ onBeforeUnmount(() => {
     .moreLabel { color: var(--el-text-color-regular); font-size: 14px; }
     &:hover { background: var(--el-fill-color-light); }
     &:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
-    @media (prefers-reduced-motion: reduce) { transition: none; }
   }
 
   .updateBadge {
     flex-shrink: 0;
 
-    .updateButton { height: 32px; min-height: 32px; margin: 0; padding-inline: 10px; }
+    .updateButton { min-height: 32px; margin: 0; padding-inline: 8px; }
   }
 
   &.collapsed {

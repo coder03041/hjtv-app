@@ -1,9 +1,8 @@
 import { computed, ref } from "vue";
 import axios from "axios";
 import { t, translate } from "@toonflow/i18n/vue";
-import { publicWeb } from "@/stores/multiTenant";
-import { multiTenantEnabled } from "@/stores/settings";
 import { actualPlatform } from "./platform";
+import { publicWeb } from "@/stores/multiTenant";
 
 type MobileConnection = { mode: "local" | "remote"; name?: string; url?: string; online?: boolean | null; appVersion?: string; remoteAppVersion?: string };
 
@@ -27,12 +26,8 @@ let connectionRequest: Promise<MobileConnection> | undefined;
 let connectionTimer: ReturnType<typeof setTimeout> | undefined;
 
 export async function refreshMobileConnection() {
-  if (publicWeb.value || multiTenantEnabled.value) {
-    clearTimeout(connectionTimer);
-    deviceHubEnabled.value = false;
-    mobileConnection.value = { mode: "local" };
-    return mobileConnection.value;
-  }
+  // 多租户模式下所有人经网址访问，没有设备互联，不读取连接与共享状态。
+  if (publicWeb.value) return mobileConnection.value;
   if (connectionRequest) return connectionRequest;
   clearTimeout(connectionTimer);
   connectionRequest = (async () => {
@@ -78,7 +73,7 @@ export async function changeDeviceConnection(action: "connect" | "disconnect", b
     await refreshMobileConnection();
     if (deviceHubEnabled.value) throw new Error("请先在设置 → 设备互联中关闭“允许其他设备连接”");
   }
-  if (!deviceConnectionSupported.value) throw new Error("请使用 桌面端或移动客户端连接其他设备");
+  if (!deviceConnectionSupported.value) throw new Error("请使用 Toonflow 桌面端或移动客户端连接其他设备");
   const { data } = await axios.post<{ restart: "mobile" | "host"; message?: string }>(`/api/connection/${action}`, body ?? {}, { headers: { "x-toonflow-workspace": "1" } });
   if (data?.restart !== "mobile" && data?.restart !== "host") throw new Error(data?.message || "设备未返回有效的切换方式，请重试");
   if (data.restart === "mobile") window.location.href = "toonflow://restart";

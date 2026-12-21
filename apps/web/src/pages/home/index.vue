@@ -1,15 +1,12 @@
 <template>
   <div class="home" :class="{ sidebarCollapsed }" :inert="creating || opening || workspaceStore.projectLoadingVisible">
-    <bg class="pageBackground" :scrollTop="backgroundScrollTop" />
+    <bg class="pageBackground" :scrollTop="backgroundScrollTop" :paused="settingsVisible" />
     <homeAdvertisementCarousel class="topPromotion" :advertisements="advertisements.banners" placement="banner" :mode="advertisements.bannerMode" :interval="advertisements.bannerInterval" @activate="activateAdvertisement" />
     <aside id="homeSidebar" class="homeSidebar" aria-label="首页侧栏">
       <div class="sidebarHeader">
         <div class="sidebarBrand">
-          <div class="brandFull">
-            <img class="brandHorizontalLogo logoLight" :src="logoHorizontalUrl" alt="汇云智教" />
-            <img class="brandHorizontalLogo logoDark" :src="logoHorizontalWhiteUrl" alt="汇云智教" />
-          </div>
-          <el-image class="sidebarLogo" :src="logoUrl" fit="contain" alt="汇云智教" />
+          <el-image class="sidebarLogo" :class="{ customLogo }" :src="brandLogo" fit="contain" :alt="brandName" />
+          <span class="brandName" :title="brandName">{{ brandName }}</span>
         </div>
         <button class="sidebarToggle" type="button" :aria-label="sidebarCollapsed ? '展开侧栏' : '收起侧栏'" :title="sidebarCollapsed ? '展开侧栏' : '收起侧栏'" :aria-expanded="!sidebarCollapsed" aria-controls="homeSidebar" @click="sidebarCollapsed = !sidebarCollapsed">
           <icon-layout-sidebar-left-expand v-if="sidebarCollapsed" :size="18" aria-hidden="true" />
@@ -21,11 +18,7 @@
           <component :is="section.icon" :size="18" aria-hidden="true" />
           <span class="sidebarText">{{ translate(section.label) }}</span>
         </button>
-        <button v-if="isOrgAdmin" class="sidebarItem" :class="{ active: activeSection === 'orgAdmin' }" type="button" :aria-current="activeSection === 'orgAdmin' ? 'page' : undefined" :aria-label="translate('企业管理')" :title="translate('企业管理')" @click="showSection('orgAdmin')">
-          <icon-building :size="18" aria-hidden="true" />
-          <span class="sidebarText">{{ translate("企业管理") }}</span>
-        </button>
-        <button class="sidebarItem" :class="{ active: activeSection === 'assets' }" type="button" :aria-current="activeSection === 'assets' ? 'page' : undefined" aria-label="素材库" title="素材库" @click="showSection('assets')">
+        <button v-if="!publicWeb" class="sidebarItem" :class="{ active: activeSection === 'assets' }" type="button" :aria-current="activeSection === 'assets' ? 'page' : undefined" aria-label="素材库" title="素材库" @click="showSection('assets')">
           <icon-library-photo :size="18" aria-hidden="true" />
           <span class="sidebarText">素材库</span>
         </button>
@@ -33,11 +26,22 @@
           <icon-building-store :size="18" aria-hidden="true" />
           <span class="sidebarText">插件市场</span>
         </button>
-        <hr v-if="currentUser?.role !== 'user'" class="sidebarDivider" />
-        <button v-if="currentUser?.role !== 'user'" class="sidebarItem" :class="{ active: activeSection === 'trumanMap' }" type="button" :aria-current="activeSection === 'trumanMap' ? 'page' : undefined" aria-label="白模预演 TrumanMap" title="白模预演 TrumanMap" @click="showSection('trumanMap')">
+        <hr v-if="!publicWeb" class="sidebarDivider" />
+        <button v-if="trumanAvailable" class="sidebarItem" :class="{ active: activeSection === 'trumanMap' }" type="button" :aria-current="activeSection === 'trumanMap' ? 'page' : undefined" aria-label="白模预演 TrumanMap" title="白模预演 TrumanMap" @click="showSection('trumanMap')">
           <icon-cube :size="18" aria-hidden="true" />
           <span class="sidebarText">白模预演</span>
         </button>
+        <template v-if="publicWeb">
+          <template v-for="item in tenantMenu" :key="item.key">
+            <div v-if="item.component" class="menuExtension" :inert="item.disabled" :title="item.label">
+              <component :is="item.component" />
+            </div>
+            <button v-else class="sidebarItem" type="button" :disabled="item.disabled" :title="item.label" :aria-label="item.label" @click="item.run()">
+              <icon-puzzle :size="18" aria-hidden="true" />
+              <span class="sidebarText">{{ item.label }}</span>
+            </button>
+          </template>
+        </template>
       </nav>
       <div class="sidebarFooter">
         <homeAdvertisementCarousel class="sidebarPromotion" :advertisements="advertisements.sidebar" @activate="activateAdvertisement" />
@@ -47,24 +51,26 @@
     <el-scrollbar v-show="activeSection !== 'assets'" ref="pageScroll" class="pageScroll" @scroll="backgroundScrollTop = $event.scrollTop">
       <div class="pageBody">
         <el-main class="pageContent">
-          <homePage ref="homePageRef" v-show="activeSection === 'home'" :disabled="creating || opening" :loading="creating" @create="createProject" @open="openProject" @showSection="showSection" />
-          <topicsPage v-show="activeSection === 'topics'" :active="activeSection === 'topics'" @useExpert="launchTopicExpert" />
-          <viralRemakePage v-show="activeSection === 'viralRemake'" :active="activeSection === 'viralRemake'" :disabled="creating || opening" :loading="creating" @launchProject="createProject" @useIdea="launchTopicExpert" />
-          <projectsPage v-show="activeSection === 'projects'" :disabled="creating || opening" :loading="creating || !!relocationPicker?.selecting" @create="createProject()" @open="openProject" />
-          <explorePage v-show="activeSection === 'explore'" :scrollElement="pageScroll?.wrapRef" />
+          <homePage v-show="activeSection === 'home'" :disabled="creating || opening" :loading="creating" @create="createProject" @open="openProject" @showSection="showSection" />
+          <projectsPage v-show="activeSection === 'projects'" :disabled="creating || opening" :loading="creating || !!relocationPicker?.selecting" :showScenes="trumanAvailable" @create="createProject()" @open="openProject" @openScene="openScene" />
+          <component v-if="pageActive && tenantPage" :is="tenantPage.component" :key="tenantPage.key" :inert="tenantPage.disabled"
+            @openProject="openProject({ directory: $event, name: '' })">
+            <template #projectCover="{ id }">
+              <projectCover v-if="typeof id === 'string' && /^[a-f0-9-]{36}$/i.test(id)" :directory="id" />
+            </template>
+          </component>
+          <explorePage v-if="communityAvailable" v-show="activeSection === 'explore'" :scrollElement="pageScroll?.wrapRef" />
           <section v-if="!publicWeb && activeSection === 'pluginMarket'" class="marketPage" aria-labelledby="marketTitle">
             <h2 id="marketTitle">插件市场</h2>
             <pluginMarket />
           </section>
-          <orgAdminPage v-if="isOrgAdmin" v-show="activeSection === 'orgAdmin'" :active="activeSection === 'orgAdmin'" />
-          <trumanMapPage v-show="activeSection === 'trumanMap'" />
+          <trumanMapPage v-if="sceneNode" ref="scenePage" :key="sceneNode.name + sceneNode.revision" :nodeName="sceneNode.name" v-show="activeSection === 'trumanMap'" />
         </el-main>
       </div>
     </el-scrollbar>
     <!-- 素材库自带内部滚动，需要确定高度，所以与滚动区占同一格，而不放进滚动区。 -->
-    <assetsPage v-show="activeSection === 'assets'" :active="activeSection === 'assets'" />
+    <assetsPage v-if="!publicWeb" v-show="activeSection === 'assets'" :active="pageActive && activeSection === 'assets'" />
     <settings ref="settingsDialog" v-model="settingsVisible" />
-    <insufficientPointsDialog v-if="publicWeb && currentUser?.role === 'user'" @openAccount="settingsDialog?.openPanel('account')" @openOrgAdmin="showSection('orgAdmin')" />
     <mobileConnect v-if="!publicWeb" v-model="mobileConnectVisible" />
     <workspacePicker ref="relocationPicker" hideTrigger />
   </div>
@@ -73,76 +79,109 @@
 <script setup lang="ts">
 import { translate } from "@toonflow/i18n/vue";
 import axios from "axios";
-import { computed, defineAsyncComponent, onMounted, onUnmounted, provide, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onActivated, onDeactivated, onMounted, onUnmounted, provide, ref, watch } from "vue";
+import { useSceneNode } from "./pages/trumanMap/sceneNode";
+import { useTenantFeature, useTenantItems } from "@/pages/multiTenant/tenantUi";
 import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox, type ScrollbarInstance } from "element-plus";
-import { IconHome, IconCompass, IconFolder, IconRepeat, IconSparkles } from "@tabler/icons-vue";
-import type { HomeAdvertisement, HomeAdvertisements } from "@toonflow/server/channel";
-import logoUrl from "@toonflow/assets/logoMark.png";
-import logoHorizontalUrl from "@toonflow/assets/logoHorizontal.png";
-import logoHorizontalWhiteUrl from "@toonflow/assets/logoHorizontalWhite.png";
+import { IconHome, IconCompass, IconFolder, IconPuzzle } from "@tabler/icons-vue";
+import { findNodeModel } from "@toonflow/nodes-scaffold/nodeAi";
+import type { HomeAdvertisement, HomeAdvertisements } from "@toonflow/contracts/channel";
 import { useWorkspaceStore, type Project } from "@/stores/workspace";
-import { currentUser, publicWeb } from "@/stores/multiTenant";
-import useWorkspaceFiles from "@/lib/workspaceFiles";
+import { brandLogo, brandName, currentUser, customLogo, publicWeb, site } from "@/stores/multiTenant";
+import { missingModelHint, modelChoices, refreshModelChoices, settingsOpener } from "@/stores/settings";
+import useWorkspaceFiles, { createProject as createServerProject } from "@/lib/workspaceFiles";
 import http from "@/lib/http";
 import { waitForControlValue } from "@/lib/mcpControl";
 import settings from "@/components/settings/index.vue";
-import insufficientPointsDialog from "@/components/insufficientPointsDialog.vue";
 import bg from "./bg.vue";
 import workspacePicker from "./workspacePicker.vue";
 import homeAdvertisementCarousel from "./homeAdvertisementCarousel.vue";
 import homeAccount from "./homeAccount.vue";
 import homePage from "./pages/home/index.vue";
-import topicsPage from "./pages/topics/index.vue";
-import viralRemakePage from "./pages/viralRemake/index.vue";
 import projectsPage from "./pages/projects/index.vue";
+import projectCover from "./pages/projects/projectCover.vue";
 import explorePage from "./pages/explore/index.vue";
 import assetsPage from "./pages/assets/index.vue";
 import trumanMapPage from "./pages/trumanMap/index.vue";
 
+// App 用 KeepAlive 按此名称保留首页，离开时不卸载，回首页不重新建。
+defineOptions({ name: "home" });
+
 const settingsVisible = ref(false);
 const settingsDialog = ref<InstanceType<typeof settings>>();
-provide("openSettingsPanel", (id: string) => settingsDialog.value?.openPanel(id));
-provide("openOrgAdmin", () => {
-  settingsVisible.value = false;
-  showSection("orgAdmin");
-});
+provide("openSettingsPanel", (id: string, section?: string) => settingsDialog.value?.openPanel(id, section));
+const openSettings = () => { settingsVisible.value = true; };
+// 首页常驻：显示时才登记标题栏的设置按钮、素材库才保持打开。
+const pageActive = ref(false);
 const advertisements = ref<HomeAdvertisements>({ banner: null, banners: [], bannerMode: "carousel", bannerInterval: 5, sidebar: [] });
 const mobileConnectVisible = ref(false);
 const sidebarCollapsed = ref(false);
 const pageScroll = ref<ScrollbarInstance>();
 const backgroundScrollTop = ref(0);
 const activeSection = ref("home");
-const homeSections = [
-  { id: "home", label: "首页", icon: IconHome },
-  { id: "topics", label: "热门题材", icon: IconSparkles },
-  { id: "viralRemake", label: "爆款复刻", icon: IconRepeat },
-  { id: "projects", label: "项目", icon: IconFolder },
-  { id: "explore", label: "探索", icon: IconCompass },
-];
-const homePageRef = ref<InstanceType<typeof homePage>>();
-const isOrgAdmin = computed(() => {
-  const user = currentUser.value;
-  return user?.role === "user" && (user.organization?.role === "owner" || user.organization?.role === "admin");
+const tenantMenu = useTenantItems("home.menu");
+const tenantPages = useTenantItems("home.page");
+const tenantPage = computed(() => tenantPages.value.find(page => page.key === activeSection.value));
+watch(tenantPage, (page, previous) => {
+  if (previous && !page && activeSection.value === previous.key) showSection("home");
 });
+const tenantCommunity = useTenantFeature("home.community");
+const communityAvailable = computed(() => !publicWeb.value || tenantCommunity.value);
+const scenePage = ref<InstanceType<typeof trumanMapPage>>();
+const sceneNode = useSceneNode(() => scenePage.value?.saveBeforeChange());
+const trumanAvailable = computed(() => !!sceneNode.value);
+watch(trumanAvailable, available => {
+  if (!available && activeSection.value === "trumanMap") showSection("home");
+});
+watch(() => site.value.announcement, () => { if (publicWeb.value) void loadAdvertisements(); });
+watch(communityAvailable, available => {
+  if (!available && activeSection.value === "explore") showSection("home");
+});
+const homeSections = computed(() => [
+  { id: "home", label: "首页", icon: IconHome },
+  { id: "projects", label: "项目", icon: IconFolder },
+  ...tenantPages.value.map(page => ({ id: page.key, label: page.label, icon: page.icon ?? IconPuzzle })),
+  ...communityAvailable.value ? [{ id: "explore", label: "探索", icon: IconCompass }] : [],
+]);
 const mobileConnect = defineAsyncComponent(() => import("@/components/mobileConnect.vue"));
-const orgAdminPage = defineAsyncComponent(() => import("./pages/orgAdmin/index.vue"));
 const pluginMarket = defineAsyncComponent(() => import("@/components/settings/panels/pluginMarket/index.vue"));
 const router = useRouter();
+// 插件市场只在单机首页；多租户的插件由超管在管理后台安装。
 const pageLifetime = new AbortController();
 const creating = ref(false);
 const opening = ref(false);
 const relocationPicker = ref<InstanceType<typeof workspacePicker>>();
 const workspaceStore = useWorkspaceStore();
 
+// 在其他窗口变更项目后，回到列表时重新核对本人项目。
+function refreshRecentProjects() {
+  if (pageActive.value && !document.hidden) void workspaceStore.refreshRecentProjects();
+}
+watch([pageActive, activeSection, settingsVisible], ([active, section, settings]) => {
+  if (active && !settings && ["home", "projects", "trumanMap"].includes(section)) refreshRecentProjects();
+});
 onMounted(() => {
   void loadAdvertisements();
+  if (!publicWeb.value) return;
+  const options = { signal: pageLifetime.signal };
+  window.addEventListener("focus", refreshRecentProjects, options);
+  window.addEventListener("toonflow:projects-changed", refreshRecentProjects, options);
+  document.addEventListener("visibilitychange", refreshRecentProjects, options);
 });
 
-onUnmounted(() => {
-  pageLifetime.abort();
+onActivated(() => {
+  pageActive.value = true;
+  settingsOpener.value = openSettings;
+});
+
+onDeactivated(() => {
+  pageActive.value = false;
+  if (settingsOpener.value === openSettings) settingsOpener.value = undefined;
   if (router.currentRoute.value.path !== "/workspace") workspaceStore.projectLoading = false;
 });
+
+onUnmounted(() => pageLifetime.abort());
 watch([creating, opening], ([creating, opening]) => {
   if (creating || opening) {
     workspaceStore.projectLoadingDrawn = false;
@@ -151,28 +190,15 @@ watch([creating, opening], ([creating, opening]) => {
     workspaceStore.projectLoading = false;
   }
 }, { flush: "sync" });
-watch(() => currentUser.value?.role, role => {
-  // 普通账号没有白模预演权限，切到子账号后自动回到首页。
-  if (role === "user" && activeSection.value === "trumanMap") showSection("home");
-});
-// 企业角色被取消后入口会隐藏，停留在企业管理会让右侧空白。
-watch(isOrgAdmin, allowed => {
-  if (!allowed && activeSection.value === "orgAdmin") {
-    showSection("home");
-    // 登录态过期时 orgAdminPage 已提示重新登录，避免再报“权限变更”。
-    if (currentUser.value) ElMessage.warning(translate("当前账号的企业管理权限已变更"));
-  }
-});
-
 async function loadAdvertisements() {
   // ACT: 默认读取后台配置；开发环境显式指定预览模式时才使用临时预览。
   const preview = router.currentRoute.value.query.advertisementPreview;
   if (import.meta.env.DEV && typeof preview === "string" && ["text", "image", "web", "carousel", "stack"].includes(preview)) {
     const now = Date.now();
     const previewSlides: { title: string; subtitle: string; color: string; actionType: HomeAdvertisement["actionType"]; actionTarget: string }[] = [
-      { title: "探索创作灵感", subtitle: "从一个想法，开始你的下一个作品", color: "#273442", actionType: preview === "web" ? "web" : "path", actionTarget: preview === "web" ? "https://huiyun-ai.cn" : "/home?section=explore" },
+      { title: "探索创作灵感", subtitle: "从一个想法，开始你的下一个作品", color: "#273442", actionType: preview === "web" ? "web" : "path", actionTarget: preview === "web" ? "https://github.com/HBAI-Ltd/Toonflow-app" : "/home?section=explore" },
       { title: "搭建你的工作流", subtitle: "前往插件市场，发现更多创作工具", color: "#2c303b", actionType: "settings", actionTarget: "pluginMarket" },
-      { title: "一起创造更多", subtitle: "前往汇境文化官网了解更多进展", color: "#243734", actionType: "web", actionTarget: "https://huiyun-ai.cn" },
+      { title: "一起创造更多", subtitle: "在 GitHub 了解 Toonflow 的新进展", color: "#243734", actionType: "web", actionTarget: "https://github.com/HBAI-Ltd/Toonflow-app" },
     ];
     const sidebar = previewSlides.map((slide, index): HomeAdvertisement => ({
       title: slide.title,
@@ -188,7 +214,7 @@ async function loadAdvertisements() {
         <circle cx="330" cy="237" r="12" fill="#fff" opacity=".85"/>
         <path d="m495 146 25 14-25 14z" fill="#fff"/>
         <g fill="#fff" font-family="Arial, Microsoft YaHei, sans-serif">
-          <text x="40" y="58" font-size="17" letter-spacing="3" opacity=".7">HJTV · PREVIEW</text>
+          <text x="40" y="58" font-size="17" letter-spacing="3" opacity=".7">TOONFLOW · PREVIEW</text>
           <text x="40" y="136" font-size="38" font-weight="bold">${slide.title}</text>
           <text x="40" y="177" font-size="19" opacity=".7">${slide.subtitle}</text>
           <text x="40" y="303" font-size="16" opacity=".6">侧栏轮播预览 · ${index + 1} / 3</text>
@@ -210,7 +236,7 @@ async function loadAdvertisements() {
       </svg>`)}`;
     const banner: HomeAdvertisement = {
       title: "创作灵感，从这里开始",
-      content: "探索 **节点与技能**，开始你的下一个作品。\n[创作灵感](/home?section=explore) · [插件市场](settings:pluginMarket) · [官方网站](https://huiyun-ai.cn)",
+      content: "探索 **节点与技能**，开始你的下一个作品。\n[创作灵感](/home?section=explore) · [插件市场](settings:pluginMarket) · [项目主页](https://github.com/HBAI-Ltd/Toonflow-app)",
       imageUrl: preview === "image" ? bannerImage : "",
       buttonText: "发现工具",
       actionType: "settings",
@@ -229,6 +255,15 @@ async function loadAdvertisements() {
       bannerInterval: 5,
       sidebar,
     };
+    return;
+  }
+  // 多租户站点不展示 Toonflow 云端的活动内容，顶部横幅只用来显示管理员发布的公告。
+  if (publicWeb.value) {
+    const announcement = site.value.announcement;
+    const banners: HomeAdvertisement[] = announcement ? [{
+      title: translate("公告"), content: announcement, imageUrl: "", buttonText: "", actionType: "path", actionTarget: "", endsAt: null, updatedAt: 0,
+    }] : [];
+    advertisements.value = { banner: banners[0] ?? null, banners, bannerMode: "carousel", bannerInterval: 5, sidebar: [] };
     return;
   }
   try {
@@ -260,7 +295,7 @@ async function activateAdvertisement(advertisement: HomeAdvertisement) {
     await router.push(target);
     if (resolved.matched.some(route => route.path === "/home")) {
       const section = typeof resolved.query.section === "string" ? resolved.query.section : resolved.hash.slice(1);
-      showSection(homeSections.some(item => item.id === section) ? section : "home");
+      showSection(homeSections.value.some(item => item.id === section) ? section : "home");
     }
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : "无法打开页面");
@@ -268,15 +303,14 @@ async function activateAdvertisement(advertisement: HomeAdvertisement) {
 }
 
 function showSection(section: string) {
-  activeSection.value = section;
+  activeSection.value = section === "explore" && !communityAvailable.value ? "home" : section;
   pageScroll.value?.setScrollTop(0);
 }
 
-// 热门题材广场选中专家后切回首页，把专家与灵感词交给创作输入框。
-function launchTopicExpert({ expertId, prompt }: { expertId: string; prompt?: string }) {
-  activeSection.value = "home";
-  pageScroll.value?.setScrollTop(0);
-  void homePageRef.value?.applyExpertSelection(expertId, prompt);
+function openScene(directory: string) {
+  if (!scenePage.value) return;
+  showSection("trumanMap");
+  scenePage.value.openScene(directory);
 }
 
 async function enterWorkspace() {
@@ -289,7 +323,7 @@ async function enterWorkspace() {
   await router.push("/workspace");
 }
 
-async function openProject(project: Project) {
+async function openProject(project: Pick<Project, "directory" | "name">) {
   if (creating.value || opening.value) return;
   opening.value = true;
   try {
@@ -297,6 +331,11 @@ async function openProject(project: Project) {
     try { await workspaceStore.openProject(directory); }
     catch (err) {
       if (!axios.isAxiosError(err) || err.response?.status !== 404) throw err;
+      if (publicWeb.value) {
+        refreshRecentProjects();
+        ElMessage.warning("项目不存在或已无权访问，请刷新列表后重试。");
+        return;
+      }
       const reselect = await ElMessageBox.confirm(`项目“${project.name}”的文件夹不存在，是否重新选择文件夹？`, "工作目录不存在", {
         confirmButtonText: "重新选择", cancelButtonText: "取消", type: "warning",
       }).then(() => true, () => false);
@@ -313,36 +352,27 @@ async function openProject(project: Project) {
   } finally { opening.value = false; }
 }
 
-// 爆款复刻拉片会先把参考视频写入项目空间，因此允许空目录或仅含本工坊 remake 子目录的目录进入并补齐画布。
-type ProjectRequest = NonNullable<typeof workspaceStore.pendingAgentMessage> & { allowRemakeOnly?: boolean };
-
 // 首页面板传入创作请求；项目面板不传，改为选择文件夹新建或打开。
-async function createProject(request?: ProjectRequest) {
+// 多租户下不选文件夹：服务端在本人目录下建一个“未命名项目”（被占用时自动加编号），建好直接打开，之后在画布里改名。
+async function createProject(request?: NonNullable<typeof workspaceStore.pendingAgentMessage>) {
   if (creating.value || opening.value) return;
-  // 首页传入的创作请求必须有文字或附件，避免空内容新建空项目；不传请求的“新建项目”入口不受影响。
-  if (request && !request.prompt.trim() && !request.attachments?.length) return;
-  const path = request ? request.directory : await relocationPicker.value?.chooseDirectory();
-  if (!path || creating.value || opening.value || pageLifetime.signal.aborted) return;
+  const path = publicWeb.value ? "" : request ? request.directory : await relocationPicker.value?.chooseDirectory() ?? "";
+  if ((!publicWeb.value && !path) || creating.value || opening.value || pageLifetime.signal.aborted) return;
   creating.value = true;
   try {
-    const { directory, empty, entries } = await useWorkspaceFiles(path).list();
-    // 爆款复刻只允许空目录或仅含本工坊 remake 子目录的目录，避免把参考视频写进已有项目。
-    const remakeOnly = empty || (entries.length === 1 && entries[0]?.name === "remake" && entries[0]?.type === "directory");
-    if (request && !(request.allowRemakeOnly && remakeOnly)) return ElMessage.warning("该文件夹不为空，请重新选择空文件夹；已有项目请使用“新建项目”入口或点击项目列表打开。");
-    // 拉片目录里已有参考视频等产物，只在缺少画布时补建，避免覆盖已有画布。
-    const hasCanvas = entries.some(entry => entry.type === "file" && /^画布\d+\.json$/.test(entry.name));
-    if (empty || !hasCanvas) await useWorkspaceFiles(directory).writeJson("画布1.json", { toonflowCanvas: true, nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } }, empty);
+    // 模型可能在输入期间被下架。先复核原选择，避免发送失败仍留下空项目。
+    if (publicWeb.value && request) {
+      const memberId = currentUser.value?.id;
+      await refreshModelChoices(pageLifetime.signal);
+      if (!pageActive.value || !memberId || memberId !== currentUser.value?.id) return;
+      if (!findNodeModel(modelChoices.value, request.model)) return ElMessage.warning(missingModelHint.value);
+    }
+    const { directory, empty } = await useWorkspaceFiles(publicWeb.value ? (await createServerProject(translate("未命名项目"))).id : path).list();
+    if (request && !empty) return ElMessage.warning("该文件夹不为空，请重新选择空文件夹；已有项目请使用“新建项目”入口或点击项目列表打开。");
+    if (empty) await useWorkspaceFiles(directory).writeJson("画布1.json", { toonflowCanvas: true, nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } }, true);
     await workspaceStore.openProject(directory);
     if (request && (request.prompt.trim() || request.attachments?.length)) {
-      workspaceStore.pendingAgentMessage = {
-        directory: workspaceStore.project!.directory,
-        prompt: request.prompt,
-        attachments: request.attachments,
-        model: request.model,
-        reasoningEffort: request.reasoningEffort,
-        expertId: request.expertId,
-        creationMode: request.creationMode,
-      };
+      workspaceStore.pendingAgentMessage = { ...request, directory: workspaceStore.project!.directory };
     }
     await enterWorkspace();
   } catch (err) {
@@ -364,7 +394,7 @@ async function createProject(request?: ProjectRequest) {
   display: grid;
   grid-template-columns: var(--sidebarWidth) minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
-  height: 100dvh;
+  height: calc(100dvh - var(--titleBarHeight, 0px));
   overflow: hidden;
   color: var(--el-text-color-primary);
   background: color-mix(in srgb, var(--el-bg-color) 96%, var(--el-text-color-primary));
@@ -393,8 +423,7 @@ async function createProject(request?: ProjectRequest) {
         .sidebarBrand {
           gap: 0;
 
-          .brandFull { max-width: 0; padding-inline: 0; opacity: 0; }
-          .sidebarLogo { width: 30px; opacity: 1; }
+          .brandName { max-width: 0; opacity: 0; }
         }
 
         .sidebarToggle { inset-inline-start: 9px; opacity: 0; }
@@ -443,54 +472,43 @@ async function createProject(request?: ProjectRequest) {
       display: flex;
       align-items: center;
       flex-shrink: 0;
-      height: 38px;
+      height: 30px;
       gap: 8px;
-      margin-bottom: 20px;
+      margin-bottom: 24px;
       padding: 0 8px;
 
       .sidebarBrand {
         display: flex;
         align-items: center;
         min-width: 0;
+        gap: 9px;
         overflow: hidden;
-
-        .brandFull {
-          display: inline-flex;
-          align-items: center;
-          flex-shrink: 0;
-          max-width: 156px;
-          height: 38px;
-          overflow: hidden;
-          transition: max-width var(--sidebarMotion) ease, opacity var(--sidebarFade) ease;
-
-          .brandHorizontalLogo {
-            display: block;
-            height: 36px;
-            width: auto;
-            max-width: 152px;
-            object-fit: contain;
-
-            &.logoDark { display: none; }
-            .dark &.logoLight { display: none; }
-            .dark &.logoDark { display: block; }
-          }
-        }
+        transition: gap var(--sidebarMotion) ease;
 
         .sidebarLogo {
           flex-shrink: 0;
-          width: 0;
+          width: 30px;
           height: 30px;
-          opacity: 0;
-          overflow: hidden;
-          transition: width var(--sidebarMotion) ease, opacity var(--sidebarFade) ease;
+          transition: opacity var(--sidebarFade) ease;
 
-          .dark & { filter: brightness(1.35) contrast(1.05); }
+          .dark &:not(.customLogo) { filter: invert(1); }
+        }
+
+        .brandName {
+          max-width: 150px;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          font-size: 20px;
+          font-weight: 600;
+          letter-spacing: -0.5px;
+          white-space: nowrap;
+          transition: max-width var(--sidebarMotion) ease, opacity var(--sidebarFade) ease;
         }
       }
 
       .sidebarToggle {
         position: absolute;
-        top: 5px;
+        top: 1px;
         inset-inline-start: calc(100% - 32px);
         display: grid;
         flex-shrink: 0;
@@ -549,9 +567,14 @@ async function createProject(request?: ProjectRequest) {
 
     .sidebarNav, .sidebarFooter { display: flex; flex-direction: column; gap: 4px; }
     .sidebarNav {
+      .menuExtension {
+        min-width: 0;
+        overflow-wrap: anywhere;
+        &[inert] { opacity: 0.6; }
+      }
       .sidebarDivider { margin: 12px 8px; border: 0; border-top: 1px solid var(--el-border-color-lighter); }
     }
-    .sidebarFooter { margin-top: auto; padding-top: 24px; gap: 10px; }
+    .sidebarFooter { margin-top: auto; padding-top: 24px; }
 
     @media (prefers-reduced-motion: reduce) {
       --sidebarMotion: 0ms;
@@ -574,7 +597,7 @@ async function createProject(request?: ProjectRequest) {
       min-height: 100%;
 
       .pageContent {
-        padding: 28px clamp(20px, 4vw, 56px) 64px;
+        padding: 24px clamp(20px, 4vw, 56px) 56px;
 
         .marketPage {
           max-width: 1280px;
@@ -607,8 +630,7 @@ async function createProject(request?: ProjectRequest) {
         .sidebarBrand {
           gap: 0;
 
-          .brandFull { max-width: 0; padding-inline: 0; opacity: 0; }
-          .sidebarLogo { width: 30px; opacity: 1; }
+          .brandName { max-width: 0; opacity: 0; }
         }
 
         .sidebarToggle { display: none; }
@@ -624,7 +646,7 @@ async function createProject(request?: ProjectRequest) {
   }
 
   @media (max-width: 560px) {
-    .pageScroll .pageBody .pageContent { padding: 24px 16px 48px; }
+    .pageScroll .pageBody .pageContent { padding: 24px 16px 40px; }
     .assetsPanel { padding: 16px; }
     .homeSidebar .sidebarItem { min-height: 44px; }
   }

@@ -4,26 +4,22 @@ import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 import components from "unplugin-vue-components/vite";
 import { ElementPlusResolver } from "unplugin-vue-components/resolvers";
-import desktopConfig from "../../electrobun.config.ts";
+import { appVersion } from "../../appVersion.ts";
 import postcssConfig from "../../postcss.config.ts";
 import { i18nPlugin } from "@toonflow/i18n/vite";
 
-const devTarget = process.env.TOONFLOW_DEV_TARGET === "creation" ? "creation" : "control";
-const defaultServerPort = devTarget === "creation" ? 10888 : (process.env.TOONFLOW_SERVER_PORT || 3000);
-const serverOrigin = `http://127.0.0.1:${process.env.TOONFLOW_PROXY_PORT || defaultServerPort}`;
-const devPort = Number(process.env.TOONFLOW_WEB_PORT || (devTarget === "creation" ? 5174 : 5173));
+const serverOrigin = `http://127.0.0.1:${process.env.TOONFLOW_SERVER_PORT || 3000}`;
 
 export default defineConfig(({ command }) => ({
   css: { postcss: postcssConfig },
   define: {
-    "import.meta.env.appVersion": JSON.stringify(desktopConfig.app.version),
+    "import.meta.env.appVersion": JSON.stringify(appVersion),
   },
   server: {
-    port: Number.isInteger(devPort) && devPort > 0 ? devPort : undefined,
     proxy: {
       "/mcp": { target: serverOrigin, changeOrigin: false },
       "/a2a": { target: serverOrigin, changeOrigin: false },
-      "/api": {
+      "^/(?:[a-f0-9]{32}/)?api/": {
         target: serverOrigin,
         changeOrigin: false,
         configure(proxy) {

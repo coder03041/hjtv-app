@@ -181,6 +181,11 @@
             <div v-if="bonusExpiry(payment)"><dt>赠送金有效期</dt><dd>{{ bonusExpiry(payment) }}</dd></div>
           </dl>
         </div>
+        <template v-if="payment.kind === 'image'">
+          <img class="paymentQr" :src="payment.payUrl" alt="微信支付二维码" referrerpolicy="no-referrer" @error="qrImageError = true" />
+          <p v-if="!qrImageError" class="paymentHint">请使用微信扫描二维码支付</p>
+          <el-alert v-else title="二维码图片加载失败，请打开付款页面查看" type="error" :closable="false" showIcon />
+        </template>
         <el-button tag="a" :href="payment.payUrl" target="_blank" rel="noopener noreferrer" type="primary" plain>
           {{ payment.kind === 'image' ? '打开付款页面' : '前往支付宝付款' }}
         </el-button>
@@ -203,7 +208,7 @@ import { t, translate } from "@toonflow/i18n/vue";
 import { IconGift, IconReceipt } from "@tabler/icons-vue";
 import { Marked } from "marked";
 import DOMPurify from "dompurify";
-import type { WalletActivity, WalletBonus, WalletOrder, WalletOrdersPage, WalletPayment, WalletPaymentParams, WalletPaymentStatus, WalletPlan, WalletPresentation } from "@toonflow/server/channel";
+import type { WalletActivity, WalletBonus, WalletOrder, WalletOrdersPage, WalletPayment, WalletPaymentParams, WalletPaymentStatus, WalletPlan, WalletPresentation } from "@toonflow/contracts/channel";
 import http from "@/lib/http";
 import walletBonus from "./walletBonus.vue";
 
@@ -301,6 +306,7 @@ const paymentVisible = ref(false);
 const paymentNotice = ref("");
 const paymentConfirmed = ref(false);
 const checkError = ref("");
+const qrImageError = ref(false);
 const moneyFormat = new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY", maximumFractionDigits: 6 });
 const rateFormat = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 4 });
 const timeFormat = new Intl.DateTimeFormat("zh-CN", {
@@ -632,6 +638,7 @@ watch(paymentVisible, visible => {
   paymentNotice.value = "";
   paymentConfirmed.value = false;
   checkError.value = "";
+  qrImageError.value = false;
 }, { flush: "sync" });
 
 watch(ordersVisible, visible => {
@@ -948,6 +955,7 @@ defineExpose({ refresh });
     .paymentBonusAmount { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--el-text-color-primary); font-size: 13px; svg { flex-shrink: 0; color: var(--el-color-primary); } strong { margin-inline-start: auto; font-size: 17px; font-variant-numeric: tabular-nums; } }
     dl { display: grid; gap: 6px; margin: 12px 0 0; div { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 10px; } dd { margin: 0; color: var(--el-text-color-primary); } }
   }
-  .paymentOrder { margin: 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+  .paymentQr { display: block; width: 220px; height: 220px; max-width: 100%; object-fit: contain; background: white; }
+  .paymentHint, .paymentOrder { margin: 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 }
 </style>

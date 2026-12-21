@@ -1,29 +1,30 @@
 <template>
-  <div class="pluginMarket">
+  <div class="pluginMarket" :class="{ adminPlugins }">
     <div class="marketToolbar">
       <div class="marketHeader">
         <nav class="marketNav" aria-label="插件列表">
-          <button v-for="(label, key) in tabs" :key class="navButton" type="button" :aria-pressed="activeTab === key" @click="activeTab = key">
+          <button v-for="(label, key) in visibleTabs" :key class="navButton" type="button" :aria-pressed="activeTab === key" @click="activeTab = key">
             {{ label }}
           </button>
         </nav>
         <div class="marketLinks">
-          <el-button tag="a" href="https://api.huiyun-ai.cn/console/plugIn" target="_blank" rel="noopener noreferrer" size="small" text :icon="IconExternalLink">
+          <el-button v-if="!publicWeb" tag="a" href="https://api.toonflow.net/console/plugIn" target="_blank" rel="noopener noreferrer" size="small" text :icon="IconExternalLink">
             网页版市场
           </el-button>
-          <el-button tag="a" href="https://huiyun-ai.cn" target="_blank" rel="noopener noreferrer" size="small" text :icon="IconBook">
+          <el-button tag="a" href="https://qcn7xdsqgc4z.feishu.cn/docx/KNBNd9naqolsy6xjAOCcEAkqnRd" target="_blank" rel="noopener noreferrer" size="small" text :icon="IconBook">
             开发者文档
           </el-button>
         </div>
       </div>
-      <div v-if="isMarketTab || activeTab === 'installed' || isPrivateTab" class="marketControls">
-        <form class="marketSearch" role="search" @submit.prevent="applySearch">
-          <el-input v-model="searchQuery" size="small" placeholder="搜索插件" aria-label="搜索插件" clearable @clear="applySearch" />
-          <el-button size="small" nativeType="submit">搜索</el-button>
+      <p v-if="adminPlugins && activeTab === 'installed'" class="scopeHint">{{ translate("在这里安装和管理站点插件。启用状态会影响本站成员。") }}</p>
+      <div v-if="isMarketTab || activeTab === 'installed'" class="marketControls">
+        <form v-if="!adminPlugins || installedPlugins.length || hasFilters" class="marketSearch" role="search" @submit.prevent="applySearch">
+          <el-input v-model="searchQuery" :size="adminPlugins ? 'default' : 'small'" :placeholder="adminPlugins ? translate('搜索插件名称、作者或说明') : translate('搜索插件')" aria-label="搜索插件" clearable @clear="applySearch" />
+          <el-button v-if="!adminPlugins" size="small" nativeType="submit">搜索</el-button>
         </form>
         <div class="marketActions">
           <el-button
-            v-if="isMarketTab"
+            v-if="!publicWeb"
             size="small"
             type="primary"
             plain
@@ -32,7 +33,7 @@
             :title="accountToken ? '上传插件到市场' : '请先在账号与余额中登录'"
             @click="openUpload()">上传插件</el-button>
           <template v-if="activeTab === 'installed'">
-            <el-button size="small" type="primary" :icon="IconUpload" :loading="installing" aria-label="安装本地插件" @click="pluginFileInput?.click()">
+            <el-button v-if="canInstall" :size="adminPlugins ? 'default' : 'small'" type="primary" :icon="IconUpload" :loading="installing" aria-label="安装本地插件" @click="pluginFileInput?.click()">
               安装插件
             </el-button>
             <input ref="pluginFileInput" type="file" :accept="agentMarketEnabled ? '.ext.js,.umd.js,.tool.js,.agent.zip,.zip,.md,.tar,.tar.gz,.tgz' : '.ext.js,.umd.js,.tool.js,.zip,.md,.tar,.tar.gz,.tgz'" hidden @change="installFile" />
@@ -43,31 +44,32 @@
           </template>
         </div>
       </div>
-      <div v-if="isMarketTab || activeTab === 'installed' || isPrivateTab" class="marketFilters">
+      <div v-if="(isMarketTab || activeTab === 'installed') && (!adminPlugins || installedPlugins.length || hasFilters)" class="marketFilters">
         <div class="typeFilters" role="group" aria-label="插件类型">
           <button class="filterButton" type="button" :aria-pressed="selectedType === 'all'" @click="selectedType = 'all'">
             全部
             <span v-if="activeTab === 'installed' && installedCounts.all !== undefined" class="filterCount">{{ installedCounts.all }}</span>
           </button>
-          <template v-for="(category, type) in pluginTypes" :key="type">
-            <button
-              v-if="!(isPrivateTab && type === 'agent')"
-              class="filterButton"
-              type="button"
-              :disabled="type === 'agent' && !agentMarketEnabled"
-              :title="type === 'agent' && !agentMarketEnabled ? '测试阶段，暂未开放' : undefined"
-              :aria-pressed="selectedType === type"
-              @click="selectedType = type">
-              {{ category.label }}
-              <span v-if="activeTab === 'installed' && installedCounts[type] !== undefined" class="filterCount">{{ installedCounts[type] }}</span>
-            </button>
-          </template>
+          <button
+            v-for="(category, type) in pluginTypes"
+            v-show="!adminPlugins || type !== 'agent' || agentMarketEnabled"
+            :key="type"
+            class="filterButton"
+            type="button"
+            :disabled="type === 'agent' && !agentMarketEnabled"
+            :title="type === 'agent' && !agentMarketEnabled ? '测试阶段，暂未开放' : undefined"
+            :aria-pressed="selectedType === type"
+            @click="selectedType = type">
+            {{ category.label }}
+            <span v-if="activeTab === 'installed' && installedCounts[type] !== undefined" class="filterCount">{{ installedCounts[type] }}</span>
+          </button>
         </div>
         <div class="filterOptions">
-          <div v-if="isMarketTab" class="personalFilters" role="group" aria-label="我的插件">
+          <div v-if="!publicWeb" class="personalFilters" role="group" aria-label="我的插件">
             <button class="filterButton" type="button" :aria-pressed="selectedType === 'collection'" @click="selectedType = 'collection'">收藏</button>
             <button class="filterButton" type="button" :aria-pressed="selectedType === 'my'" @click="selectedType = 'my'">我的</button>
           </div>
+          <el-button v-if="adminPlugins && hasFilters" link type="primary" @click="clearFilters">{{ translate("清除筛选") }}</el-button>
           <el-checkbox v-if="activeTab === 'installed'" v-model="hideBuiltin" class="builtinFilter" size="small">隐藏内置插件</el-checkbox>
         </div>
       </div>
@@ -79,25 +81,21 @@
     <template v-else>
       <template v-if="activeTab === 'installed'">
         <el-alert v-for="message in visibleLoadErrors" :key="message" class="loadError" :title="message" type="error" :closable="false" showIcon />
+        <el-button v-if="adminPlugins && visibleLoadErrors.length" :loading="loading" @click="refreshInstalled">{{ translate("重新加载") }}</el-button>
         <el-alert v-if="pluginExistenceError" class="loadError" :title="pluginExistenceError" type="warning" :closable="false" showIcon>
           <el-button size="small" @click="pluginExistenceRefreshKey++">重新检查</el-button>
         </el-alert>
         <p v-if="checkingPluginExistence" class="listStatus" role="status">正在检查插件是否已在市场中…</p>
       </template>
-      <el-alert v-else-if="!isPrivateTab && !accountToken" class="loadError" title="请先在账号与余额中登录 hjtv 账号，再浏览和收藏插件。" type="info" :closable="false" showIcon />
-      <el-alert v-else-if="!isPrivateTab && marketError" class="loadError" :title="marketError" type="error" :closable="false" showIcon>
+      <el-alert v-else-if="!accountToken" class="loadError" title="请先在账号与余额中登录 Toonflow 账号，再浏览和收藏插件。" type="info" :closable="false" showIcon />
+      <el-alert v-else-if="marketError" class="loadError" :title="marketError" type="error" :closable="false" showIcon>
         <el-button size="small" @click="marketRefreshKey++">重试</el-button>
       </el-alert>
-      <el-alert v-else-if="isPrivateTab && privateError" class="loadError" :title="privateError" type="error" :closable="false" showIcon>
-        <el-button size="small" @click="privateRefreshKey++">重试</el-button>
-      </el-alert>
-      <el-alert v-else-if="isPrivateTab && !privateConfigured" class="loadError" :title="translate('企业尚未开通私有插件广场，请联系平台管理员。')" type="info" :closable="false" showIcon />
-      <el-alert v-else-if="isPrivateTab && !privateCosConfigured" class="loadError" :title="translate('企业私有插件广场尚未完成对象存储配置，暂时无法下载插件。')" type="warning" :closable="false" showIcon />
 
       <div
         class="pluginList"
         :aria-label="`${selectedType === 'collection' ? '收藏' : selectedType === 'my' ? '我的' : tabs[activeTab]}列表`"
-        :aria-busy="activeTab === 'installed' ? loading : isPrivateTab ? privateLoading : marketLoading">
+        :aria-busy="activeTab === 'installed' ? loading : marketLoading">
         <el-card
           v-for="plugin in visiblePlugins"
           :key="plugin.key"
@@ -132,7 +130,6 @@
               <span class="pluginId" :title="plugin.name">{{ plugin.name }}</span>
             </div>
             <div class="pluginTags">
-              <el-tag v-if="isPrivateTab" type="success" size="small" effect="plain">{{ translate("企业私有 · COS") }}</el-tag>
               <el-tag v-if="plugin.builtin || installedByKey.get(`${plugin.type}:${plugin.name}`)?.builtin" type="info" size="small" effect="plain">内置</el-tag>
               <el-tag
                 v-for="(tag, index) in plugin.tags"
@@ -157,10 +154,6 @@
             <span v-if="plugin.author" class="pluginAuthor">{{ plugin.author }}</span>
             <span v-if="plugin.version" class="pluginVersion" type="info" size="small" effect="plain">v{{ plugin.version }}</span>
           </div>
-          <div v-if="isPrivateTab" class="privateMeta">
-            <span>{{ privateSizeText((plugin as PrivatePlugin).sizeBytes) }}</span>
-            <span>{{ (plugin as PrivatePlugin).downloadCount }} {{ translate("次下载") }}</span>
-          </div>
           <div v-if="isMarketTab" class="pluginFooter" @click.stop>
             <el-button size="small" :aria-label="`查看 ${plugin.displayName} 的详情`" @click="openPlugin(plugin)">查看详情</el-button>
             <el-button
@@ -172,7 +165,7 @@
               @click="openResubmit(plugin)">{{ plugin.state === 1 ? '更新版本' : plugin.state === 2 ? '修改后重新提交' : '等待审核' }}</el-button>
             <el-text v-if="installLabel(plugin) === '已安装'" type="info" size="small">已安装</el-text>
             <el-popconfirm
-              v-else-if="pluginTypes[plugin.type].path && plugin.url && plugin.fileName"
+              v-else-if="canInstall && pluginTypes[plugin.type].path && plugin.url && plugin.fileName"
               :title="`${translate(installLabel(plugin))}${pluginTypes[plugin.type].label}“${plugin.displayName}”（${plugin.fileName}）？`"
               width="280"
               :confirmButtonText="translate(installLabel(plugin))"
@@ -189,7 +182,7 @@
                 </el-button>
               </template>
             </el-popconfirm>
-            <el-text v-else type="info" size="small">{{ plugin.type === 'agent' && !agentMarketEnabled ? '测试阶段，暂未开放' : '暂不支持安装' }}</el-text>
+            <el-text v-else-if="canInstall" type="info" size="small">{{ plugin.type === 'agent' && !agentMarketEnabled ? '测试阶段，暂未开放' : '暂不支持安装' }}</el-text>
             <div v-if="plugin.state === 1 || selectedType === 'my'" class="pluginActions">
               <component
                 v-if="plugin.state === 1"
@@ -224,27 +217,6 @@
                 </template>
               </el-popconfirm>
             </div>
-          </div>
-          <div v-else-if="isPrivateTab" class="pluginFooter" @click.stop>
-            <el-button size="small" :aria-label="`查看 ${plugin.displayName} 的详情`" @click="openPlugin(plugin)">{{ translate("查看详情") }}</el-button>
-            <el-tooltip v-if="(plugin as PrivatePlugin).canInstall === false" :content="translate('请联系平台管理员在服务端安装')" placement="top">
-              <span class="disabledAction">
-                <el-button size="small" type="primary" disabled>{{ translate("不可安装") }}</el-button>
-              </span>
-            </el-tooltip>
-            <el-tooltip v-else-if="!privateCosConfigured" :content="translate('企业尚未配置腾讯云 COS，暂无法下载')" placement="top">
-              <span class="disabledAction">
-                <el-button size="small" type="primary" disabled>{{ translate("安装") }}</el-button>
-              </span>
-            </el-tooltip>
-            <el-button
-              v-else
-              size="small"
-              type="primary"
-              :loading="privatePendingId === (plugin as PrivatePlugin).marketId"
-              :disabled="privateLoading || privatePendingId !== undefined || privateInstallLabel(plugin as PrivatePlugin) === translate('已安装')"
-              :aria-label="`${privateInstallLabel(plugin as PrivatePlugin)} ${plugin.displayName}`"
-              @click="installPrivatePlugin(plugin)">{{ privateInstallLabel(plugin as PrivatePlugin) }}</el-button>
           </div>
           <div v-else class="pluginFooter pluginControls" @click.stop>
             <label class="pluginToggle">
@@ -290,7 +262,7 @@
                 </el-button>
               </el-badge>
               <el-popconfirm
-                v-if="plugin.author !== 'Toonflow' || plugin.type === 'skill' || plugin.type === 'agent' || plugin.type === 'ext'"
+                v-if="(plugin.origin !== 'module' && plugin.author !== 'Toonflow') || plugin.type === 'skill' || plugin.type === 'agent' || plugin.type === 'ext'"
                 :title="`确定卸载“${plugin.displayName}”${plugin.type === 'skill' ? '及其附属文件' : ''}吗？`"
                 width="280"
                 confirmButtonText="卸载"
@@ -312,9 +284,13 @@
           </div>
         </el-card>
       </div>
-      <p v-if="activeTab === 'installed' ? loading : isPrivateTab ? privateLoading : marketLoading" class="listStatus" role="status">正在加载插件…</p>
-      <p v-else-if="!visiblePlugins.length && (isPrivateTab ? !privateError && privateConfigured : isMarketTab ? accountToken && !marketError : !visibleLoadErrors.length)" class="listStatus">
-        {{ activeTab === "installed" ? "暂无符合条件的已安装插件" : isPrivateTab ? (privateConfigured ? (appliedQuery ? "未找到相关插件" : "企业私有广场暂无插件") : "企业尚未开通私有插件广场") : selectedType === "collection" ? "暂无符合条件的收藏插件" : selectedType === "my" ? "暂无符合条件的已上传插件" : "未找到相关插件" }}
+      <p v-if="activeTab === 'installed' ? loading : marketLoading" class="listStatus" role="status">正在加载插件…</p>
+      <div v-else-if="adminPlugins && !visiblePlugins.length && !visibleLoadErrors.length" class="listStatus" role="status">
+        {{ hasFilters ? translate("没有符合条件的插件") : translate("还没有插件。选择“安装插件”导入本地文件，安装后可在这里配置或停用。") }}
+        <el-button v-if="hasFilters" link type="primary" @click="clearFilters">{{ translate("查看全部插件") }}</el-button>
+      </div>
+      <p v-else-if="!visiblePlugins.length && (isMarketTab ? accountToken && !marketError : !visibleLoadErrors.length)" class="listStatus">
+        {{ activeTab === "installed" ? "暂无符合条件的已安装插件" : selectedType === "collection" ? "暂无符合条件的收藏插件" : selectedType === "my" ? "暂无符合条件的已上传插件" : "未找到相关插件" }}
       </p>
       <el-pagination
         v-if="isMarketTab && accountToken && !marketError"
@@ -323,16 +299,6 @@
         :pageSize="marketPageSize"
         :total="marketTotal"
         :disabled="marketLoading"
-        :pagerCount="5"
-        layout="total, prev, pager, next"
-        size="small" />
-      <el-pagination
-        v-if="isPrivateTab && !privateError && privateTotal > privatePageSize"
-        v-model:currentPage="privatePage"
-        class="marketPagination"
-        :pageSize="privatePageSize"
-        :total="privateTotal"
-        :disabled="privateLoading"
         :pagerCount="5"
         layout="total, prev, pager, next"
         size="small" />
@@ -402,16 +368,18 @@
 </template>
 
 <script setup lang="ts">
+import { notifyPluginChange } from "@/lib/pluginChanges";
 import { translate } from "@toonflow/i18n/vue";
 import axios from "axios";
 import parse from "semver/functions/parse";
 import { computed, defineAsyncComponent, markRaw, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import { IconBox, IconBook, IconTool, IconFileText, IconExternalLink, IconSparkles2, IconUpload, IconCloudUpload, IconShare, IconStar, IconStarFilled, IconLink, IconSettings, IconCopy } from "@tabler/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { toonflowAccountToken as accountToken } from "@/stores/settings";
+import { toonflowAccountToken } from "@/stores/settings";
+import { currentUser, publicWeb } from "@/stores/multiTenant";
 import http from "@/lib/http";
 import videoPlayer from "@/components/videoPlayer.vue";
-import type { Plugin as MarketPlugin } from "@toonflow/server/channel";
+import type { Plugin as MarketPlugin } from "@toonflow/contracts/channel";
 import saveFile from "@/lib/saveFile";
 import { writeClipboardText } from "@/lib/clipboard";
 import pluginConfigDialog from "./pluginConfigDialog.vue";
@@ -427,48 +395,6 @@ import a2aSettingsDialog from "./a2aSettingsDialog.vue";
 import type { Plugin, PluginType } from "./types";
 import { installPluginFile } from "../../installPluginFile";
 
-type PrivateMarketPluginType = "skill" | "node" | "tool" | "ext";
-type PrivateMarketItem = {
-  id: number;
-  type: PrivateMarketPluginType;
-  identifier: string;
-  name: string;
-  version: string;
-  description: string;
-  supplier: string;
-  tags: string[];
-  fileName: string;
-  cosObjectKey: string;
-  coverUrl?: string;
-  demoVideoUrl?: string;
-  sha256: string;
-  sizeBytes: number;
-  state: "published" | "offline";
-  downloadCount: number;
-  createdBy: string;
-  createdAt: number;
-  updatedAt: number;
-  installed?: boolean;
-  installedVersion?: string;
-  canInstall?: boolean;
-};
-type PrivateMarketPage = {
-  list: PrivateMarketItem[];
-  total: number;
-  page: number;
-  limit: number;
-  configured: boolean;
-  cosConfigured: boolean;
-};
-type PrivatePlugin = Plugin & {
-  marketId: number;
-  sizeBytes: number;
-  downloadCount: number;
-  installed?: boolean;
-  installedVersion?: string;
-  canInstall?: boolean;
-};
-
 const { visible = true } = defineProps<{ visible?: boolean }>();
 // ACT: Agent 插件市场仍在测试，暂时关闭入口。
 const agentMarketEnabled = false;
@@ -481,49 +407,34 @@ const pluginTypes = {
 } as const;
 const tabs = {
   get discover() { return translate("发现插件"); },
-  get privateMarket() { return translate("企业私有广场"); },
   get installed() { return translate("已安装"); },
   get mcp() { return translate("MCP连接器"); },
   ffmpeg: "FFmpeg",
   get localModels() { return translate("本地模型"); },
 } as const;
-const activeTab = ref<keyof typeof tabs>("discover");
+const adminPlugins = computed(() => publicWeb.value && currentUser.value?.role === "admin");
+const visibleTabs = computed(() => !publicWeb.value ? tabs : adminPlugins.value
+  ? { installed: tabs.installed, localModels: tabs.localModels } : { installed: tabs.installed });
+const activeTab = ref<keyof typeof tabs>(publicWeb.value ? "installed" : "discover");
+const accountToken = computed(() => toonflowAccountToken.value);
+const canInstall = computed(() => !publicWeb.value || currentUser.value?.role === "admin");
 const isMarketTab = computed(() => activeTab.value === "discover");
-const isPrivateTab = computed(() => activeTab.value === "privateMarket");
 const marketPage = ref(1);
 const marketPageSize = 20;
 const marketTotal = ref(0);
-const selectedTypes = ref<{
-  discover: PluginType | "all" | "collection" | "my";
-  privateMarket: PrivateMarketPluginType | "all";
-  installed: PluginType | "all";
-}>({ discover: "all", privateMarket: "all", installed: "all" });
+const selectedTypes = ref<{ discover: PluginType | "all" | "collection" | "my"; installed: PluginType | "all" }>({ discover: "all", installed: "all" });
 const selectedType = computed({
-  get: () => {
-    if (activeTab.value === "installed") return selectedTypes.value.installed;
-    if (activeTab.value === "privateMarket") return selectedTypes.value.privateMarket;
-    return selectedTypes.value.discover;
-  },
+  get: () => selectedTypes.value[activeTab.value === "installed" ? "installed" : "discover"],
   set: (type: PluginType | "all" | "collection" | "my") => {
-    if (activeTab.value === "installed") {
-      if (type === "collection" || type === "my" || selectedTypes.value.installed === type) return;
-      selectedTypes.value.installed = type;
-      return;
-    }
-    if (activeTab.value === "privateMarket") {
-      if (type === "collection" || type === "my" || type === "agent" || selectedTypes.value.privateMarket === type) return;
-      selectedTypes.value.privateMarket = type;
-      privatePage.value = 1;
-      return;
-    }
-    if (activeTab.value !== "discover") return;
+    if (activeTab.value !== "discover" && activeTab.value !== "installed") return;
     if (type === "collection" || type === "my") {
+      activeTab.value = "discover";
       selectedTypes.value.discover = type;
     } else {
-      if (selectedTypes.value.discover === type) return;
-      selectedTypes.value.discover = type;
+      if (selectedTypes.value[activeTab.value] === type) return;
+      selectedTypes.value[activeTab.value] = type;
     }
-    marketPage.value = 1;
+    if (activeTab.value === "discover") marketPage.value = 1;
   },
 });
 const installedPlugins = ref<Plugin[]>([]);
@@ -545,16 +456,6 @@ const marketPlugins = ref<Plugin[]>([]);
 const marketLoading = ref(false);
 const marketError = ref("");
 const marketRefreshKey = ref(0);
-const privatePlugins = ref<PrivatePlugin[]>([]);
-const privateLoading = ref(false);
-const privateError = ref("");
-const privateRefreshKey = ref(0);
-const privatePage = ref(1);
-const privatePageSize = 20;
-const privateTotal = ref(0);
-const privateConfigured = ref(true);
-const privateCosConfigured = ref(true);
-const privatePendingId = ref<number>();
 const loading = ref(false);
 const loadErrors = ref<Partial<Record<PluginType, string>>>({});
 const canManageTools = ref(false);
@@ -586,7 +487,6 @@ const refreshInstalled = () => {
 onMounted(() => window.addEventListener("toonflow:plugin-installed", refreshInstalled));
 onBeforeUnmount(() => window.removeEventListener("toonflow:plugin-installed", refreshInstalled));
 onBeforeUnmount(() => marketMutationController.abort());
-onBeforeUnmount(() => ElMessageBox.close());
 watch(
   () => [visible, activeTab.value, accountToken.value],
   () => {
@@ -631,14 +531,21 @@ const visibleLoadErrors = computed(() =>
     .filter(([type]) => selectedType.value === "all" || type === selectedType.value)
     .map(([, message]) => message)
 );
+const hasFilters = computed(() => !!searchQuery.value.trim() || selectedType.value !== "all" || hideBuiltin.value);
+function clearFilters() {
+  selectedType.value = "all";
+  hideBuiltin.value = false;
+  searchQuery.value = "";
+  appliedQuery.value = "";
+}
 const visiblePlugins = computed(() => {
   if (isMarketTab.value) return marketPlugins.value;
-  if (isPrivateTab.value) return privatePlugins.value;
+  const term = (adminPlugins.value ? searchQuery.value.trim() : appliedQuery.value).toLowerCase();
   return filteredInstalledPlugins.value.filter(
     (plugin) =>
       (selectedType.value === "all" || plugin.type === selectedType.value) &&
       [plugin.name, plugin.displayName, plugin.author, plugin.description].some((value) =>
-        value?.toLowerCase().includes(appliedQuery.value.toLowerCase())
+        value?.toLowerCase().includes(term)
       )
   );
 });
@@ -676,7 +583,6 @@ function onPluginUploaded() {
 
 function canViewPlugin(plugin: Plugin) {
   if (isMarketTab.value) return true;
-  if (isPrivateTab.value) return true;
   return activeTab.value === "installed" && (plugin.type === "skill" || (plugin.type === "agent" && plugin.kind === "local" && canManageAgents.value))
     ? !loading.value && !pendingPlugins.value.has(plugin.key)
     : !!plugin.readme?.trim();
@@ -713,7 +619,7 @@ function hasMissingConfig(plugin: Plugin) {
   });
 }
 
-watch([activeTab, accountToken], () => { marketPage.value = 1; privatePage.value = 1; });
+watch([activeTab, accountToken], () => { marketPage.value = 1; });
 
 watch(
   () => [visible, activeTab.value, selectedTypes.value.discover, marketPage.value, appliedQuery.value, marketRefreshKey.value, accountToken.value],
@@ -777,74 +683,9 @@ watch(
   { immediate: true }
 );
 watch(
-  () => [visible, activeTab.value, selectedTypes.value.privateMarket, privatePage.value, appliedQuery.value, privateRefreshKey.value],
-  async (_value, _previous, onCleanup) => {
-    privateLoading.value = false;
-    privateError.value = "";
-    privatePlugins.value = [];
-    if (!visible || !isPrivateTab.value) {
-      privateTotal.value = 0;
-      return;
-    }
-    const controller = new AbortController();
-    onCleanup(() => controller.abort());
-    privateLoading.value = true;
-    try {
-      const pageData = await http<PrivateMarketPage>({
-        method: "POST", url: "/api/pluginMarket/private/list",
-        data: {
-          page: privatePage.value,
-          limit: privatePageSize,
-          type: selectedTypes.value.privateMarket,
-          ...(appliedQuery.value ? { searchKeyword: appliedQuery.value } : {}),
-        },
-        signal: controller.signal,
-      });
-      if (controller.signal.aborted) return;
-      privateConfigured.value = pageData.configured !== false;
-      privateCosConfigured.value = pageData.cosConfigured !== false;
-      privateTotal.value = pageData.total;
-      const lastPage = Math.max(1, Math.ceil(pageData.total / privatePageSize));
-      if (privatePage.value > lastPage) {
-        privatePage.value = lastPage;
-        return;
-      }
-      privatePlugins.value = pageData.list.map((item) => ({
-        key: `private:${item.id}`,
-        id: item.id,
-        type: item.type,
-        name: item.identifier.trim(),
-        displayName: item.name.trim() || item.identifier.trim(),
-        author: item.supplier,
-        description: item.description,
-        version: item.version,
-        fileName: item.fileName,
-        coverUrl: item.coverUrl,
-        demoVideoUrl: item.demoVideoUrl,
-        tags: Array.isArray(item.tags) ? item.tags.map(text => ({ text, color: "#0052D9" })) : [],
-        state: item.state === "published" ? 1 : 0,
-        marketId: item.id,
-        sizeBytes: item.sizeBytes,
-        downloadCount: item.downloadCount,
-        installed: item.installed,
-        installedVersion: item.installedVersion,
-        canInstall: item.canInstall,
-      }));
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        privateTotal.value = 0;
-        privateError.value = errorMessage(error, "加载企业私有插件广场失败，请重试");
-      }
-    } finally {
-      if (!controller.signal.aborted) privateLoading.value = false;
-    }
-  },
-  { immediate: true }
-);
-watch(
   () => [visible, activeTab.value, refreshKey.value],
   async (_value, _previous, onCleanup) => {
-    if (!visible || (activeTab.value !== "discover" && activeTab.value !== "installed" && activeTab.value !== "privateMarket")) return;
+    if (!visible || (activeTab.value !== "discover" && activeTab.value !== "installed")) return;
     const controller = new AbortController();
     onCleanup(() => controller.abort());
     loading.value = true;
@@ -918,7 +759,6 @@ watch(
 function applySearch() {
   appliedQuery.value = searchQuery.value.trim();
   marketPage.value = 1;
-  privatePage.value = 1;
 }
 
 function errorMessage(error: unknown, fallback: string) {
@@ -963,29 +803,6 @@ function installLabel(plugin: Plugin) {
     return version;
   });
   return current && incoming && incoming.compare(current) > 0 ? "更新" : "已安装";
-}
-
-function versionValue(value?: string) {
-  const version = parse(value ?? "");
-  if (!version || version.raw.trim().startsWith("v")
-    || version.prerelease.some(part => /^\d+$/.test(String(part)) && !Number.isSafeInteger(Number(part)))) return null;
-  return version;
-}
-
-function privateInstallLabel(plugin: PrivatePlugin) {
-  if (plugin.canInstall === false) return translate("不可安装");
-  const installed = plugin.installed === true || !!getInstalledPlugin(plugin);
-  if (!installed) return translate("安装");
-  const current = versionValue(plugin.installedVersion ?? getInstalledPlugin(plugin)?.version);
-  const incoming = versionValue(plugin.version);
-  return current && incoming && incoming.compare(current) > 0 ? translate("更新") : translate("已安装");
-}
-
-function privateSizeText(bytes: number) {
-  if (!Number.isFinite(bytes) || bytes <= 0) return translate("体积未知");
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 async function toggleCollection(plugin: Plugin) {
@@ -1043,56 +860,13 @@ async function installMarketPlugin(plugin: Plugin) {
     const { data } = await axios.post(`/api/${path}/install`, { url: plugin.url, fileName: plugin.fileName, version: plugin.version, identifier: plugin.name }, { headers: requestHeaders });
     if (data.code !== 200) throw new Error(data.message || "安装插件失败");
     if (typeof data.data?.name !== "string" || !data.data.name.trim()) throw new Error("安装接口未返回有效的插件名称，请先检查插件列表，确认插件是否已安装。");
-    window.dispatchEvent(new CustomEvent("toonflow:plugin-installed", { detail: { type: plugin.type, name: data.data.name } }));
-    if (plugin.type === "ext") window.dispatchEvent(new CustomEvent("toonflow:ext-updated", { detail: { name: data.data.name } }));
+    notifyPluginChange(plugin.type, data.data.name, action === "更新" ? "updated" : "installed", data.data.revision);
     ElMessage.success(action === "更新" ? `${plugin.displayName}已更新` : `${plugin.displayName}已安装`);
   } catch (error) {
     refreshInstalled();
     ElMessage.error(errorMessage(error, "安装插件失败，请重试"));
   } finally {
     pendingPlugins.value.delete(plugin.key);
-  }
-}
-
-async function performPrivateInstall(plugin: PrivatePlugin, force = false) {
-  const result = await http<{ type: string; name: string; version: string }>({
-    method: "POST", url: "/api/pluginMarket/private/install",
-    data: { id: plugin.marketId, ...(force ? { force: true } : {}) },
-    timeout: 120_000,
-  });
-  window.dispatchEvent(new CustomEvent("toonflow:plugin-installed", { detail: { type: result.type, name: result.name } }));
-  if (result.type === "ext") window.dispatchEvent(new CustomEvent("toonflow:ext-updated", { detail: { name: result.name } }));
-  ElMessage.success(`${plugin.displayName}${translate("已安装")}`);
-  refreshInstalled();
-  privateRefreshKey.value++;
-}
-
-async function installPrivatePlugin(plugin: Plugin) {
-  const target = plugin as PrivatePlugin;
-  if (privatePendingId.value !== undefined || target.canInstall === false) return;
-  const action = privateInstallLabel(target);
-  if (action === translate("已安装")) return;
-  privatePendingId.value = target.marketId;
-  try {
-    await performPrivateInstall(target);
-  } catch (error) {
-    if ((error as { status?: number } | null)?.status !== 409) {
-      ElMessage.error(errorMessage(error, "安装插件失败，请重试"));
-      return;
-    }
-    try {
-      await ElMessageBox.confirm(translate("当前已安装版本不低于私有广场版本，是否仍要强制覆盖安装？"), translate("版本冲突"), {
-        confirmButtonText: translate("强制覆盖"), cancelButtonText: translate("取消"), type: "warning",
-      });
-    } catch { return; }
-    try {
-      await performPrivateInstall(target, true);
-    } catch (forceError) {
-      ElMessage.error(errorMessage(forceError, "安装插件失败，请重试"));
-    }
-  } finally {
-    privatePendingId.value = undefined;
-    if (action === translate("更新")) privateRefreshKey.value++;
   }
 }
 
@@ -1139,17 +913,18 @@ async function exportPlugin(plugin: Plugin) {
   exportingPlugins.value.add(plugin.key);
   try {
     const fileName = plugin.type === "ext" ? `${plugin.name.slice(4)}.ext.js` : `${plugin.name}.${plugin.type === "node" ? "umd.js" : plugin.type === "tool" ? "tool.js" : plugin.type === "agent" ? "agent.zip" : "zip"}`;
+    // 部分 WebView2 环境下 blob 响应读 10 MB 以上的文件会失败，读成 ArrayBuffer 再建 Blob。
     await saveFile(
       () =>
         axios
-          .get<Blob>("/api/plugins/export", { params: { type: plugin.type, name: plugin.name }, responseType: "blob", headers: requestHeaders })
-          .then(({ data }) => data),
+          .get<ArrayBuffer>("/api/plugins/export", { params: { type: plugin.type, name: plugin.name }, responseType: "arraybuffer", headers: requestHeaders })
+          .then(({ data, headers }) => new Blob([data], { type: String(headers["content-type"] || "") })),
       fileName
     );
   } catch (error) {
     let message = errorMessage(error, "导出插件失败，请重试");
-    if (axios.isAxiosError(error) && error.response?.data instanceof Blob) {
-      const data = await error.response.data
+    if (axios.isAxiosError(error) && error.response?.data instanceof ArrayBuffer) {
+      const data = await new Blob([error.response.data])
         .text()
         .then(JSON.parse)
         .catch(() => null);
@@ -1167,7 +942,7 @@ async function updatePlugin(plugin: Plugin, action: "setEnabled" | "uninstall", 
     loading.value ||
     pendingPlugins.value.has(plugin.key) ||
     exportingPlugins.value.has(plugin.key) ||
-    (action === "uninstall" && plugin.author === "Toonflow" && (plugin.type === "node" || plugin.type === "tool"))
+    (action === "uninstall" && (plugin.origin === "module" || plugin.author === "Toonflow") && (plugin.type === "node" || plugin.type === "tool"))
   )
     return;
   pendingPlugins.value.add(plugin.key);
@@ -1193,9 +968,10 @@ async function updatePlugin(plugin: Plugin, action: "setEnabled" | "uninstall", 
       }
       ElMessage.success("插件已卸载");
     } else plugin.enabled = enabled;
-    if (plugin.type === "node")
-      window.dispatchEvent(new CustomEvent("toonflow:plugin-installed", { detail: { type: plugin.type, name: plugin.name } }));
-    if (plugin.type === "ext") window.dispatchEvent(new CustomEvent("toonflow:ext-updated", { detail: { name: plugin.name } }));
+    if (plugin.type === "node" || plugin.type === "tool" || plugin.type === "ext") {
+      const status = action === "uninstall" ? "removed" : enabled ? "enabled" : "disabled";
+      notifyPluginChange(plugin.type, plugin.name, status, plugin.revision);
+    }
   } catch (error) {
     ElMessage.error(errorMessage(error, `${actionLabel}失败，请重试`));
   } finally {
@@ -1206,6 +982,17 @@ async function updatePlugin(plugin: Plugin, action: "setEnabled" | "uninstall", 
 
 <style lang="scss" scoped>
 .pluginMarket {
+  &.adminPlugins .marketToolbar {
+    background: var(--el-bg-color-page);
+    gap: 12px;
+    .marketHeader { padding: 0; border: 0; gap: 4px 12px; }
+    .scopeHint { margin: 0; color: var(--el-text-color-regular); font-size: 13px; }
+    .marketFilters { gap: 8px; }
+    .marketControls { gap: 8px; }
+    .marketSearch { flex-basis: 160px; }
+    .filterButton { min-height: 32px; padding: 4px 8px; }
+    @media (max-width: 900px) { position: static; }
+  }
   .marketToolbar {
     position: sticky;
     top: 0;
@@ -1504,17 +1291,6 @@ async function updatePlugin(plugin: Plugin, action: "setEnabled" | "uninstall", 
           margin-left: auto;
         }
       }
-      .privateMeta {
-        display: flex;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 4px 12px;
-        margin-top: 6px;
-        font-size: 12px;
-        line-height: 1.5;
-        color: var(--el-text-color-secondary);
-        overflow-wrap: anywhere;
-      }
       .pluginDescription {
         display: -webkit-box;
         -webkit-box-orient: vertical;
@@ -1588,9 +1364,6 @@ async function updatePlugin(plugin: Plugin, action: "setEnabled" | "uninstall", 
           > .el-switch {
             flex-shrink: 0;
           }
-        }
-        .disabledAction {
-          display: inline-flex;
         }
         .pluginActions {
           display: flex;

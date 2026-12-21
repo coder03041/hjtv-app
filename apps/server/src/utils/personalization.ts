@@ -3,68 +3,30 @@ import { createHash } from "node:crypto";
 import { lstat, mkdir, readFile, realpath } from "@toonflow/file";
 import { dirname, join } from "node:path";
 import conf from "@/utils/conf";
-import { isWithin, lockWorkspaceFiles, resolveWorkspacePath, writeWorkspaceFile } from "@/utils/workspace/files";
-import { currentIdentity } from "@/utils/multiTenant/context";
 import { isEnabled } from "@/utils/multiTenant/mode";
-import { readUserSettings } from "@/utils/multiTenant";
+import { lockWorkspaceFiles, resolveWorkspacePath, writeWorkspaceFile } from "@/utils/workspace/files";
 
 export type PersonalizationDocument = "memory" | "agents";
 
 const documents = { memory: "memories/memory.md", agents: "AGENTS.md" };
 const labels = { memory: "全局记忆", agents: "全局 AGENTS.md" };
-const accountIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 export const maxDocumentLength = 20000;
 
-function memoryEnabled(value: unknown) {
+// ACT: 全局记忆与全局 AGENTS.md 是单机使用者自己的；多租户下所有账号共用同一个数据目录，还没有按账号保存，
+// 所以对话里一律不读不写，避免一个账号的记忆出现在另一个账号的对话里。以后要支持时改为按账号存进数据库。
+export function isMemoryEnabled() {
+  if (isEnabled()) return false;
+  const value = conf.get("settings", {}).personalization;
   return !value || typeof value !== "object" || Array.isArray(value) || (value as Record<string, unknown>).memoryEnabled !== false;
-}
-
-export async function isMemoryEnabled() {
-  const identity = currentIdentity();
-  if (isEnabled()) {
-    if (identity?.role === "user") {
-      if (!accountIdPattern.test(identity.id)) throw Object.assign(new Error("个性化文档身份无效"), { status: 403 });
-      const saved = await readUserSettings(identity.id);
-      return memoryEnabled(saved.settings.personalization);
-    }
-    if (identity?.role !== "admin") throw Object.assign(new Error("请先登录 hjtv"), { status: 401 });
-  }
-  return memoryEnabled(conf.get("settings", {}).personalization);
 }
 
 function result(content: string) {
   return { content, revision: createHash("sha256").update(content).digest("hex") };
 }
 
-async function ensureTenantDirectory(parent: string, name: string) {
-  const path = join(parent, name);
-  await mkdir(path, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== "EEXIST") throw error;
-  });
-  const info = await lstat(path);
-  if (info.isSymbolicLink() || !info.isDirectory()) {
-    throw Object.assign(new Error("个性化文档目录必须是普通目录"), { status: 403 });
-  }
-  const actual = await realpath(path);
-  if (!isWithin(parent, actual)) throw Object.assign(new Error("个性化文档目录越出隔离根目录"), { status: 403 });
-  return actual;
-}
-
-async function personalizationDirectory() {
-  const identity = currentIdentity();
-  if (!isEnabled()) return dirname(conf.path);
-  if (identity?.role === "admin") return dirname(conf.path);
-  if (identity?.role !== "user") throw Object.assign(new Error("请先登录 hjtv"), { status: 401 });
-  if (!accountIdPattern.test(identity.id)) throw Object.assign(new Error("个性化文档身份无效"), { status: 403 });
-  const dataDirectory = await realpath(dirname(conf.path));
-  const multiTenantDirectory = await ensureTenantDirectory(dataDirectory, "multiTenant");
-  const root = await ensureTenantDirectory(multiTenantDirectory, "personalization");
-  return ensureTenantDirectory(root, identity.id);
-}
-
 async function documentPath(document: PersonalizationDocument) {
   if (!Object.hasOwn(documents, document)) throw Object.assign(new Error("个性化文档类型无效"), { status: 400 });
-  const directory = await personalizationDirectory();
+  const directory = dirname(conf.path);
   await mkdir(directory, { recursive: true });
   const directories = [directory, ...(document === "memory" ? [join(directory, "memories")] : [])];
   for (const path of directories) {
@@ -89,25 +51,19 @@ async function readContent(path: string) {
 function documentError(action: "read" | "save", document: PersonalizationDocument, cause: unknown) {
   const err = cause as NodeJS.ErrnoException & { status?: number };
   const label = translateMessage(labels[document] ?? "个性化文档");
-  const businessError = typeof err?.status === "number" && err.status >= 400 && err.status < 500;
-  if (!businessError) {
-    const message = translateMessage(action === "read" ? "读取失败，请重试" : "保存失败，请重试");
-    return Object.assign(new Error(message, { cause }), {
-      status: typeof err?.status === "number" && err.status >= 500 ? err.status : 500,
-      code: "PERSONALIZATION_UNAVAILABLE",
-    });
-  }
   const message = translateMessage(err?.message ?? String(cause));
   return Object.assign(new Error(action === "read" ? t`读取${label}失败：${message}` : t`保存${label}失败：${message}`, { cause }), { status: err?.status, code: err?.code });
 }
 
 export async function readDocument(document: PersonalizationDocument) {
+  if (isEnabled()) return result("");
   try {
     return result(await readContent(await documentPath(document)));
   } catch (err) { throw documentError("read", document, err); }
 }
 
 export async function saveDocument(document: PersonalizationDocument, content: string, revision: string) {
+  if (isEnabled()) throw Object.assign(new Error("当前账号尚未开放此功能"), { status: 403 });
   try {
     content = content.replace(/^\uFEFF/, "");
     if (content.length > maxDocumentLength) throw Object.assign(new Error(t`个性化文档不能超过 ${maxDocumentLength} 个字符`), { status: 413 });

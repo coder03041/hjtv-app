@@ -1,15 +1,9 @@
 import { onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import parse from "semver/functions/parse";
-import {
-  getLocalLanguageProvider,
-  getLocalMediaPreset,
-  getLocalVendorList,
-  type BuiltinVendor,
-} from "@toonflow/providers/builtinCatalog";
 import http from "@/lib/http";
 import type { CustomProvider } from "@/stores/settings";
-import type { MediaProvider } from "@toonflow/provider-web/types";
 
+type BuiltinVendor = { id: string; name: string; description: string; updateTime: number; version?: string };
 export type BuiltinLanguageProvider = CustomProvider & {
   readme?: string;
   rules?: Record<string, unknown>[];
@@ -34,7 +28,6 @@ export function useBuiltinProviders<T extends { id: string }>(kind: "language" |
   const sourceError = ref("");
   const listRefresh = ref(0);
   const sourceRefresh = ref(0);
-  let usingLocalFallback = false;
 
   watch([enabled, listRefresh], async ([active], _previous, onCleanup) => {
     const controller = new AbortController();
@@ -42,28 +35,16 @@ export function useBuiltinProviders<T extends { id: string }>(kind: "language" |
     vendors.value = [];
     selectedProvider.value = "";
     listError.value = "";
-    usingLocalFallback = false;
     listLoading.value = active;
     if (!active) return;
     try {
       const data = await http<BuiltinVendor[]>({ method: "GET", url: "/api/providers/builtin/list", params: { kind }, signal: controller.signal });
       if (controller.signal.aborted) return;
       if (!Array.isArray(data)) throw new Error("供应商列表格式不正确");
-      if (!data.length) {
-        usingLocalFallback = true;
-        const localList = getLocalVendorList(kind);
-        vendors.value = localList;
-        selectedProvider.value = localList[0]?.id ?? "";
-        return;
-      }
       vendors.value = data;
       selectedProvider.value = data[0]?.id ?? "";
-    } catch {
-      if (controller.signal.aborted) return;
-      usingLocalFallback = true;
-      const localList = getLocalVendorList(kind);
-      vendors.value = localList;
-      selectedProvider.value = localList[0]?.id ?? "";
+    } catch (error) {
+      if (!controller.signal.aborted) listError.value = error instanceof Error ? error.message : "获取供应商列表失败";
     } finally {
       if (!controller.signal.aborted) listLoading.value = false;
     }
@@ -75,25 +56,8 @@ export function useBuiltinProviders<T extends { id: string }>(kind: "language" |
     activeProvider.value = undefined;
     source.value = "";
     sourceError.value = "";
-    sourceLoading.value = false;
+    sourceLoading.value = !!active && !!id;
     if (!active || !id) return;
-    if (usingLocalFallback) {
-      if (kind === "language") {
-        const localProvider = getLocalLanguageProvider(id);
-        if (localProvider) {
-          activeProvider.value = localProvider as unknown as T;
-          return;
-        }
-      } else {
-        const localMedia = getLocalMediaPreset(id);
-        if (localMedia) {
-          source.value = localMedia.source;
-          activeProvider.value = localMedia.provider as unknown as T;
-          return;
-        }
-      }
-    }
-    sourceLoading.value = true;
     try {
       const data = await getBuiltinSource<T>(kind, id, controller.signal);
       if (controller.signal.aborted) return;
@@ -113,6 +77,7 @@ export function useBuiltinUpgrades(kind: "language" | "media") {
   const latestVersions = shallowRef(new Map<string, string>());
   const controller = new AbortController();
   onBeforeUnmount(() => controller.abort());
+  // ACT: 升级只是附加提示，离线或列表读取失败时不提示也不打断供应商列表。
   http<BuiltinVendor[]>({ method: "GET", url: "/api/providers/builtin/list", params: { kind }, signal: controller.signal })
     .then(data => { if (Array.isArray(data)) latestVersions.value = new Map(data.map(item => [item.id, item.version ?? ""])); })
     .catch(() => {});
