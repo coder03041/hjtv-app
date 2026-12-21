@@ -59,9 +59,10 @@ export async function executeWorkspaceFfmpeg(
   emit: (event: FfmpegRemoteEvent) => void,
   signal = new AbortController().signal,
   paths?: Awaited<ReturnType<typeof prepareWorkspaceFfmpeg>>,
+  tenantSandbox = false,
 ) {
   const tools = paths ?? await prepareWorkspaceFfmpeg(signal);
-  await executeFfmpegInWorker(cwd, tools, request, emit, signal);
+  await executeFfmpegInWorker(cwd, tools, request, emit, signal, tenantSandbox);
 }
 
 export function getProgress() {

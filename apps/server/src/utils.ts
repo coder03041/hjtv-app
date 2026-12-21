@@ -44,6 +44,10 @@ import * as channel from "@/utils/channel";
 import * as multiTenant from "@/utils/multiTenant";
 import * as gatewayConnections from "@/utils/gateway/connections";
 import * as pluginServer from "@/utils/pluginServer";
+import * as experts from "@/utils/experts";
+import * as cos from "@/utils/cos";
+import * as privatePluginMarket from "@/utils/pluginMarket/private";
+import * as viralRemake from "@/utils/viralRemake";
 
 export default {
   assets,
@@ -95,4 +99,8 @@ export default {
   multiTenant,
   gatewayConnections,
   pluginServer,
+  experts,
+  cos,
+  privatePluginMarket,
+  viralRemake,
 };

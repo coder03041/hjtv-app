@@ -68,6 +68,15 @@ export function createMultiTenant(dataDirectory: string) {
     }
     return user;
   }
+  function managedUser(user: Awaited<ReturnType<AdminDatabase["getUser"]>>): ManagedUser | undefined {
+    return user ? {
+      id: user.id,
+      userName: user.userName,
+      disabled: user.disabled,
+      createdAt: user.createdAt,
+      lastLoginAt: user.lastLoginAt,
+    } : undefined;
+  }
   return {
     async isConfigured() {
       const db = await getDatabase();
@@ -178,6 +187,20 @@ export function createMultiTenant(dataDirectory: string) {
         return { id: user.id, userName: user.userName, disabled: false, createdAt: user.createdAt, lastLoginAt: 0 };
       });
     },
+    async findManagedUserByName(userName: string) {
+      const account = adminAccountSchema.parse(userName);
+      const db = await getDatabase();
+      if (!db) return;
+      await db.initialize();
+      return managedUser(await db.getUser(accountKey(account)));
+    },
+    async getManagedUser(id: string) {
+      const userId = userIdSchema.parse(id);
+      const db = await getDatabase();
+      if (!db) return;
+      await db.initialize();
+      return managedUser(await db.getUserById(userId));
+    },
     setUserDisabled(id: string, disabled: boolean) {
       const userId = userIdSchema.parse(id);
       const value = z.boolean().parse(disabled);
@@ -197,6 +220,26 @@ export function createMultiTenant(dataDirectory: string) {
         await db.initialize();
         const passwordHash = await Bun.password.hash(password, { algorithm: "argon2id" });
         if (!await db.resetUserPassword(userId, passwordHash)) fail("账号不存在", 404);
+      });
+    },
+    changeUserPassword(userId: string, currentPassword: string, newPassword: string) {
+      const id = userIdSchema.parse(userId);
+      z.string().min(1).max(128).parse(currentPassword);
+      passwordSchema.parse(newPassword);
+      return serial(async () => {
+        const db = await getDatabase();
+        if (!db) fail("账号不存在", 404);
+        await db.initialize();
+        const user = await db.getUserById(id);
+        if (!user) fail("账号不存在", 404);
+        if (user.disabled) fail("账号已禁用", 403);
+        if (!await Bun.password.verify(currentPassword, user.passwordHash)) fail("当前密码不正确", 400);
+        if (await Bun.password.verify(newPassword, user.passwordHash)) fail("新密码不能与当前密码相同", 400);
+        const passwordHash = await Bun.password.hash(newPassword, { algorithm: "argon2id" });
+        if (!await db.resetUserPassword(user.id, passwordHash)) fail("账号不存在", 404);
+        const updated = await db.getUserById(user.id);
+        if (!updated) fail("账号不存在", 404);
+        return createWebSession(db, { id: updated.id, userName: updated.userName, role: "user" }, updated.authVersion);
       });
     },
     loginWeb(userName: string, password: string) {

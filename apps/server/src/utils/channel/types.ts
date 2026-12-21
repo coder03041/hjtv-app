@@ -264,8 +264,10 @@ export type ExploreProject = {
   collectionCount: number;
 };
 export type ExploreParams = { cursor?: string; limit: number; categoryId?: string; searchKeyword?: string };
-export type ExplorePage = { categories: ExploreCategory[]; list: ExploreProject[]; nextCursor: string | null };
-export type ExploreDetail = ExploreProject & { description: string; videoUrl: string; shareUrl: string };
+export type ExplorePage = { categories: ExploreCategory[]; list: ExploreProject[]; nextCursor: string | null; source?: "local" | "unconfigured" | "cloud" };
+export type ExploreDetail = ExploreProject & {
+  description: string; videoUrl: string; shareUrl: string; hasProcess?: boolean; hasDownload?: boolean;
+};
 export type ExploreUploadSignatureParams = { kind: "cover" | "video" | "download"; fileName: string };
 export type ExploreUploadSignature = { uploadUrl: string; fileKey: string; contentType: string };
 export type UploadExploreProjectParams = { title: string; description?: string; coverKey: string; videoKey: string; downloadKey?: string };

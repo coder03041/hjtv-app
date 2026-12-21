@@ -3,6 +3,7 @@ import { raceWithAbortSignal } from "@earendil-works/pi-ai/utils/abort";
 import type { AssistantMessage, AssistantMessageEvent, ImageContent, Message, TextContent } from "@earendil-works/pi-ai";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { createHash, randomUUID } from "node:crypto";
+import { agentErrorDetails } from "@/agent/runtime/types";
 import { getAgentImageReference, getOffloadedImageText, readAgentImage, saveAgentImage } from "@/agent/runtime/imageAttachments";
 import type { AgentImageReference } from "@/agent/runtime/imageAttachments";
 import { getAgentTaskId } from "@/agent/runtime/sessions";
@@ -14,6 +15,7 @@ import { modelGateway, requireDirectModelAccess } from "@/utils/multiTenant/gate
 import type { ModelOutcome } from "@toonflow/multi-tenant-gateway/types";
 import { getRuntimeModelConfiguration } from "@/agent/runtime/model";
 import { t } from "@/lib/i18n";
+import { workspaceProjectName } from "@/utils/workspace";
 
 function contentHash(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -90,7 +92,7 @@ export function configureAgentRequests(session: AgentSession, limits?: { maxRequ
     void (async () => {
       let partial: AssistantMessage | undefined;
       let hasOutput = false;
-      const usageTracker = createBillingUsageTracker(model.api);
+      let usageTracker = createBillingUsageTracker(model.api);
       const failure = (): ModelOutcome => !usageTracker.submitted() ? { kind: "notSubmitted" }
         : usageTracker.rejected() ? { kind: "rejected", delivered: hasOutput } : { kind: "unknown" };
       const publishMessage = (message: AssistantMessage, usageKnown = false) => configured?.execution
@@ -108,13 +110,14 @@ export function configureAgentRequests(session: AgentSession, limits?: { maxRequ
         if (!configured?.route && model.provider.toLowerCase() === "toonflow" && (!provider || provider.apiKey !== apiKey)) {
           throw new Error("hjtv 账号已变更，请重新发起请求");
         }
-        const files = createFileTransport({
+        const createFiles = () => createFileTransport({
           apiUrl: auth?.auth.baseUrl ?? model.baseUrl,
           apiKey: apiKey ?? "",
           protocol: model.api,
           headers: Object.fromEntries([model.headers, auth?.auth.headers, options?.headers].flatMap(headers =>
             Object.entries(headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]))),
         }, { fetch: configured?.execution ? usageTracker.fetch(options?.fetch ?? globalThis.fetch) : options?.fetch, signal: options?.signal });
+        let files = createFiles();
         const maxRequestImageBytes = limits?.maxRequestImageBytes ?? provider?.maxRequestImageBytes ?? 20 * 1024 * 1024;
         const maxRequestBytes = limits?.maxRequestBytes ?? provider?.maxRequestBytes ?? 32 * 1024 * 1024;
         for (const value of [maxRequestImageBytes, maxRequestBytes]) {
@@ -162,6 +165,7 @@ export function configureAgentRequests(session: AgentSession, limits?: { maxRequ
           return index >= 0 && branch.slice(index + 1).some(entry => entry.type === "message" && entry.message.role === "assistant");
         }
         let networkRecoveries = 0;
+        let upstreamRetries = 0;
         for (;;) {
           options?.signal?.throwIfAborted();
           const imageQueue = new Map<string, AgentImageReference[]>();
@@ -215,6 +219,7 @@ export function configureAgentRequests(session: AgentSession, limits?: { maxRequ
           let restart = false;
           const rebuildRequest = new Error("图片上下文已调整，重新构建请求");
           let http413 = false;
+          let upstreamStatus: number | undefined;
           let fatalError: { error: unknown } | undefined;
           let activeImages: { reference: AgentImageReference; file: RequestFile }[] = [];
           function offloadBytes(target: number, count = 0, useFileBytes = false) {
@@ -321,6 +326,7 @@ export function configureAgentRequests(session: AgentSession, limits?: { maxRequ
                 });
               }
               const response = await request(input, { ...init, signal });
+              upstreamStatus = response.status;
               if (response.status !== 413) return response;
               http413 = true;
               const headers = new Headers(response.headers);
@@ -350,6 +356,18 @@ export function configureAgentRequests(session: AgentSession, limits?: { maxRequ
                   retry = true;
                   break;
                 }
+                const transient = upstreamStatus === undefined || upstreamStatus === 200 || upstreamStatus === 429 || upstreamStatus >= 500;
+                if (!visible && !restart && !http413 && transient && upstreamRetries < 1 && !streamSignal.aborted) {
+                  upstreamRetries++;
+                  console.warn(`[Agent] 上游模型响应异常（${upstreamStatus ?? "网络中断"}），重试一次`);
+                  usageTracker = createBillingUsageTracker(model.api);
+                  files = createFiles();
+                  partial = undefined;
+                  start = undefined;
+                  retry = true;
+                  break;
+                }
+                if (!streamSignal.aborted) console.error(`[Agent] 模型请求失败（HTTP ${upstreamStatus ?? "未知"}）：${(event.error.errorMessage ?? event.reason ?? "").slice(0, 600)}`);
               }
               if (start) { output.push(start); start = undefined; }
               if (event.type === "done" || event.type === "error") return event;
@@ -365,6 +383,18 @@ export function configureAgentRequests(session: AgentSession, limits?: { maxRequ
             return message.stopReason === "error" || message.stopReason === "aborted"
               ? { type: "error", reason: message.stopReason, error: message }
               : { type: "done", reason: message.stopReason as "stop" | "length" | "toolUse", message };
+          } catch (error) {
+            const transient = upstreamStatus === undefined || upstreamStatus === 200 || upstreamStatus === 429 || upstreamStatus >= 500;
+            if (!streamSignal.aborted && !fatalError && !visible && transient && upstreamRetries < 1) {
+              upstreamRetries++;
+              console.warn(`[Agent] 上游模型请求异常（${upstreamStatus ?? "网络中断"}），重试一次：${error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300)}`);
+              usageTracker = createBillingUsageTracker(model.api);
+              files = createFiles();
+              partial = undefined;
+              start = undefined;
+              continue;
+            }
+            throw error;
           } finally {
             // ACT: SDK 的 return 会排在挂起的 next 后面；停止时不等待它，网络仍由同一 signal 取消。
             void iterator.return?.().catch(() => undefined);
@@ -372,11 +402,12 @@ export function configureAgentRequests(session: AgentSession, limits?: { maxRequ
         }
       }
       try {
+        const projectName = workspaceProjectName(cwd);
         const result = configured?.execution ? await modelGateway.run({
           execution: configured.execution,
           context: { actor: configured.actor ?? null, requestId: randomUUID(), payload: {
             providerId: configured.publicProviderId, modelId: configured.publicModelId, context, thinkingLevel: configured.thinkingLevel,
-          }, scope: cwd },
+          }, scope: cwd, ...(projectName ? { projectName } : {}) },
           async execute() {
             const event = await execute();
             const usage = await usageTracker.usage();
@@ -389,10 +420,13 @@ export function configureAgentRequests(session: AgentSession, limits?: { maxRequ
           },
           failure,
         }) : { value: await execute(), billing: undefined };
-        if (result.billing?.status === "held") throw new Error("模型账务处理失败，请联系管理员");
+        if (result.billing?.status === "held" && result.value.type !== "error") throw new Error("模型账务处理失败，请联系管理员");
         output.push(result.value);
       } catch (error) {
         const reason = runSignal?.aborted ? runSignal.reason : operationSignal?.aborted ? operationSignal.reason : error;
+        if (!streamSignal.aborted) {
+          console.error(`[Agent] 模型请求失败：${(reason instanceof Error ? reason.message : String(reason)).slice(0, 600)}`);
+        }
         const message: AssistantMessage = {
           role: "assistant", content: partial?.content ?? [], api: model.api, provider: model.provider, model: model.id,
           stopReason: options?.signal?.aborted ? "aborted" : "error",
@@ -400,7 +434,11 @@ export function configureAgentRequests(session: AgentSession, limits?: { maxRequ
           usage: partial?.usage ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
           timestamp: Date.now(),
         };
-        output.push({ type: "error", reason: message.stopReason as "error" | "aborted", error: publishMessage(message) });
+        const published = publishMessage(message);
+        output.push({
+          type: "error", reason: message.stopReason as "error" | "aborted",
+          error: Object.assign(published, agentErrorDetails(reason)),
+        });
       } finally {
         output.end();
       }

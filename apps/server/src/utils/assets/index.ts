@@ -1,16 +1,56 @@
 import { createHash, randomUUID } from "node:crypto";
-import { lstat, mkdir, opendir, readFile, realpath, rm, unlink } from "@toonflow/file";
+import { lstat, mkdir, opendir, readFile, readdir, realpath, rm, unlink } from "@toonflow/file";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import conf from "@/utils/conf";
 import { isWithin, lockWorkspaceFiles, protectWorkspaceRoot, renameWorkspaceFile, resolveWorkspacePath, writeWorkspaceFile } from "@/utils/workspace/files";
 import { mentionAssetType, type MentionAsset, type MentionQuery } from "@/agent/mentionSources";
+import { currentIdentity } from "@/utils/multiTenant/context";
+import { isEnabled } from "@/utils/multiTenant/mode";
 
 const maxAssetBytes = 100 * 1024 * 1024;
-type AssetSearch = { key: string; directory: string; offset: number; touched: number; busy: boolean; iterator: AsyncGenerator<MentionAsset>;
+const accountIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+type AssetEntry = { name: string; path: string; type: "file" | "directory"; children?: AssetEntry[] };
+type AssetSearch = { key: string; directory: string; ownerDirectory: string; offset: number; touched: number; busy: boolean; iterator: AsyncGenerator<MentionAsset>;
   timer: ReturnType<typeof setTimeout>; closing?: Promise<void> };
 const assetSearches = new Map<string, AssetSearch>();
+const assetSearchDirectoryLimit = 4;
+const assetSearchGlobalLimit = 128;
+
+async function ensureTenantDirectory(parent: string, name: string) {
+  const path = join(parent, name);
+  let info = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (!info) {
+    await mkdir(path, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "EEXIST") throw error;
+    });
+    info = await lstat(path);
+  }
+  if (info.isSymbolicLink() || !info.isDirectory()) {
+    throw Object.assign(new Error("账号素材目录必须是普通目录"), { status: 403 });
+  }
+  const actual = await realpath(path);
+  if (!isWithin(parent, actual)) throw Object.assign(new Error("账号素材目录越出隔离根目录"), { status: 403 });
+  return actual;
+}
+
+async function getTenantAssetsDirectory() {
+  const id = currentIdentity()?.id;
+  if (!id || !accountIdPattern.test(id)) throw Object.assign(new Error("账号素材库身份无效"), { status: 403 });
+  const dataDirectory = await realpath(dirname(conf.path));
+  const multiTenantDirectory = await ensureTenantDirectory(dataDirectory, "multiTenant");
+  const assetsDirectory = await ensureTenantDirectory(multiTenantDirectory, "assets");
+  return ensureTenantDirectory(assetsDirectory, id);
+}
 
 export async function getAssetsDirectory() {
+  if (isEnabled()) {
+    const identity = currentIdentity();
+    if (identity?.role === "user") return getTenantAssetsDirectory();
+    if (identity?.role !== "admin") throw Object.assign(new Error("请先登录 hjtv"), { status: 401 });
+  }
   const directory = join(dirname(conf.path), "assets");
   try { return await realpath(directory); }
   catch (error) {
@@ -18,6 +58,28 @@ export async function getAssetsDirectory() {
     await mkdir(directory, { recursive: true });
     return realpath(directory);
   }
+}
+
+async function listAssetEntries(root: string, directory: string): Promise<AssetEntry[]> {
+  const entries = await readdir(directory, { withFileTypes: true });
+  return Promise.all(entries.filter(entry => entry.isFile() || entry.isDirectory())
+    .sort((a, b) => a.name.localeCompare(b.name, "zh-CN", { numeric: true }))
+    .map(async entry => {
+      const path = join(directory, entry.name);
+      const info = await lstat(path);
+      if (info.isSymbolicLink()) throw Object.assign(new Error("不能通过符号链接访问素材"), { status: 403 });
+      return {
+        name: entry.name,
+        path: relative(root, path).split(sep).join("/"),
+        type: info.isDirectory() ? "directory" : "file",
+        ...(info.isDirectory() ? { children: await listAssetEntries(root, path) } : {}),
+      };
+    }));
+}
+
+export async function listAssets() {
+  const directory = await getAssetsDirectory();
+  return listAssetEntries(directory, directory);
 }
 
 async function resolveAssetPath(path: string) {
@@ -122,6 +184,15 @@ function closeAssetSearch(id: string, search: AssetSearch) {
   return search.closing ??= search.iterator.return(undefined).then(() => {});
 }
 
+function oldestAssetSearch(predicate: (search: AssetSearch) => boolean) {
+  let oldest: [string, AssetSearch] | undefined;
+  for (const entry of assetSearches) {
+    if (!predicate(entry[1]) || (oldest && entry[1].touched >= oldest[1].touched)) continue;
+    oldest = entry;
+  }
+  return oldest;
+}
+
 async function closeAssetSearches(path: string) {
   await Promise.all([...assetSearches].filter(([, search]) => isWithin(path, search.directory) || isWithin(search.directory, path))
     .map(([id, search]) => closeAssetSearch(id, search)));
@@ -145,7 +216,7 @@ export async function queryAssets(options: MentionQuery & { path?: string }) {
   const directory = await getAssetsDirectory();
   const path = options.path || ".";
   const resolved = await resolveWorkspacePath(directory, path);
-  // ACT: 每页扫描期间复用业务锁，目录变更时拒绝新游标；分页间释放锁并保留至多四个短期迭代器。
+  // ACT: 每页扫描期间复用业务锁，目录变更时拒绝新游标；分页间释放锁并按账号限制短期迭代器。
   const release = lockWorkspaceFiles([resolved.path]);
   try {
     const query = options.query?.trim().toLocaleLowerCase() ?? "";
@@ -159,17 +230,22 @@ export async function queryAssets(options: MentionQuery & { path?: string }) {
       if (!search || search.key !== key || String(search.offset) !== cursor[1]) throw Object.assign(new Error("分页已失效，请重新搜索"), { status: 409 });
     } else {
       id = randomUUID();
+      // ACT: 每个账号目录独立保留至多 4 个游标；全局最多 128 个，线性选择最旧游标在当前规模足够。
+      while ([...assetSearches.values()].filter(search => search.ownerDirectory === directory).length >= assetSearchDirectoryLimit) {
+        const oldest = oldestAssetSearch(search => search.ownerDirectory === directory)!;
+        await closeAssetSearch(...oldest);
+      }
+      while (assetSearches.size >= assetSearchGlobalLimit) {
+        const oldest = oldestAssetSearch(() => true)!;
+        await closeAssetSearch(...oldest);
+      }
       const iterator = walkAssets(directory, path, !!query);
       const timer = setTimeout(() => {
         const search = assetSearches.get(id);
         if (search) void closeAssetSearch(id, search).catch(error => console.warn("素材分页游标关闭失败", error));
       }, 60000);
       timer.unref();
-      assetSearches.set(id, { key, directory: resolved.path, offset: 0, touched: Date.now(), busy: false, iterator, timer });
-      while (assetSearches.size > 4) {
-        const oldest = assetSearches.keys().next().value!;
-        await closeAssetSearch(oldest, assetSearches.get(oldest)!);
-      }
+      assetSearches.set(id, { key, directory: resolved.path, ownerDirectory: directory, offset: 0, touched: Date.now(), busy: false, iterator, timer });
     }
     const search = assetSearches.get(id);
     if (!search) throw Object.assign(new Error("分页已失效，请重新搜索"), { status: 409 });

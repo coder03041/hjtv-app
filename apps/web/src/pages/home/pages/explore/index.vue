@@ -3,15 +3,15 @@
     <div class="exploreToolbar">
       <h2 id="exploreTitle">探索</h2>
       <div class="toolbarActions">
-        <el-input v-model="search" class="searchInput" :prefixIcon="IconSearch" placeholder="搜索项目" aria-label="搜索云端项目" clearable />
-        <el-button :icon="IconPlus" aria-haspopup="dialog" :aria-expanded="publishVisible" @click="publishVisible = true">发布作品</el-button>
+        <el-input v-model="search" class="searchInput" :prefixIcon="IconSearch" placeholder="搜索项目" aria-label="搜索项目" clearable />
+        <el-button v-if="currentUser?.role !== 'user' && (!publicWeb || source === 'cloud')" :icon="IconPlus" aria-haspopup="dialog" :aria-expanded="publishVisible" @click="publishVisible = true">发布作品</el-button>
       </div>
     </div>
     <div class="categoryFilters" role="group" aria-label="项目分类">
       <button type="button" :class="{ active: !selectedCategory }" :aria-pressed="!selectedCategory" @click="selectedCategory = ''">全部</button>
       <button v-for="category in categories" :key="category.id" type="button" :class="{ active: selectedCategory === category.id }" :aria-pressed="selectedCategory === category.id" @click="selectedCategory = category.id">{{ category.name }}</button>
     </div>
-    <div ref="gridElement" class="projectGrid" :style="{ height: `${rowVirtualizer.getTotalSize()}px` }" :aria-busy="loading" aria-label="云端项目">
+    <div ref="gridElement" class="projectGrid" :style="{ height: `${rowVirtualizer.getTotalSize()}px` }" :aria-busy="loading" aria-label="项目">
       <div v-for="{ row, items } in visibleRows" :key="String(row.key)" class="projectRow" :style="{ height: `${row.size}px`, gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))`, transform: `translateY(${row.start - scrollMargin}px)` }">
         <exploreCard v-for="item in items" :key="item.id" :item="item" @click="selectedProjectId = item.id" />
       </div>
@@ -30,11 +30,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onUnmounted, ref, watch } from "vue";
 import { useVirtualizer } from "@tanstack/vue-virtual";
 import { IconPlus, IconSearch } from "@tabler/icons-vue";
 import type { ExploreCategory, ExplorePage, ExploreProject } from "@toonflow/server/channel";
 import http from "@/lib/http";
+import { currentUser, publicWeb } from "@/stores/multiTenant";
 import exploreCard from "./exploreCard.vue";
 import exploreDetail from "./exploreDetail.vue";
 import publishWorkDialog from "./publishWorkDialog.vue";
@@ -50,10 +51,12 @@ const publishVisible = ref(false);
 const search = ref("");
 const loading = ref(false);
 const loadError = ref("");
+const source = ref<ExplorePage["source"]>();
 const unavailable = ref(false);
 const columnCount = ref(4);
 const rowHeight = ref(200);
 const scrollMargin = ref(0);
+const gridGap = 20;
 const rowVirtualizer = useVirtualizer<HTMLElement, HTMLDivElement>(computed(() => {
   const items = projects.value;
   const columns = columnCount.value;
@@ -63,7 +66,7 @@ const rowVirtualizer = useVirtualizer<HTMLElement, HTMLDivElement>(computed(() =
     getScrollElement: () => props.scrollElement ?? null,
     getItemKey: (index: number) => `${columns}:${items[index * columns]!.id}`,
     estimateSize: () => height,
-    gap: 16,
+    gap: gridGap,
     overscan: 2,
     scrollMargin: scrollMargin.value,
     useAnimationFrameWithResizeObserver: true,
@@ -95,6 +98,8 @@ async function loadMore() {
       data: { cursor, limit: 24, categoryId: selectedCategory.value || undefined, searchKeyword: search.value.trim() || undefined },
     });
     if (controller.signal.aborted) return;
+    source.value = result.source ?? "cloud";
+    unavailable.value = source.value === "unconfigured";
     if (result.nextCursor !== null && (result.nextCursor === cursor || loadedCursors.has(result.nextCursor))) throw new Error("云端分页游标重复，请重试");
     const newItems = [...new Map(result.list.map(item => [item.id, item])).values()].filter(item => !loadedIds.has(item.id));
     categories.value = result.categories;
@@ -123,8 +128,8 @@ function scheduleLayout() {
     const scroll = props.scrollElement;
     const grid = gridElement.value;
     if (!scroll || !grid || !grid.clientWidth) return;
-    columnCount.value = Math.min(4, Math.max(1, Math.floor((grid.clientWidth + 16) / 256)));
-    rowHeight.value = Math.ceil((grid.clientWidth - (columnCount.value - 1) * 16) / columnCount.value * 2 / 3);
+    columnCount.value = Math.min(4, Math.max(1, Math.floor((grid.clientWidth + gridGap) / (240 + gridGap))));
+    rowHeight.value = Math.ceil((grid.clientWidth - (columnCount.value - 1) * gridGap) / columnCount.value * 2 / 3);
     scrollMargin.value = grid.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop - scroll.clientTop;
     await nextTick();
     if (disposed || scroll !== props.scrollElement) return;
@@ -174,10 +179,6 @@ watch([selectedCategory, search], ([category], [previousCategory]) => {
   }, category === previousCategory ? 300 : 0);
 }, { flush: "sync" });
 
-onMounted(() => {
-  void loadMore();
-  scheduleLayout();
-});
 onUnmounted(() => {
   disposed = true;
   requestController?.abort();
@@ -190,6 +191,7 @@ onUnmounted(() => {
 .explore {
   max-width: 1280px;
   margin: 0 auto;
+  padding: 8px 4px 48px;
 
   button {
     font: inherit;
@@ -205,7 +207,7 @@ onUnmounted(() => {
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 16px 24px;
+    gap: 16px 20px;
 
     h2 {
       margin: 0;
@@ -217,27 +219,32 @@ onUnmounted(() => {
     .toolbarActions {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
       margin-left: auto;
 
       .searchInput { width: 216px; }
+      .el-button { height: 36px; margin: 0; }
     }
   }
 
   .categoryFilters {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-    margin: 20px 0 24px;
+    gap: 10px;
+    margin: 24px 0 28px;
 
     button {
-      padding: 9px 12px;
+      display: inline-flex;
+      align-items: center;
+      min-height: 34px;
+      padding: 0 14px;
       border: 0;
-      border-radius: var(--ui-radius-large);
+      border-radius: var(--el-border-radius-round);
       background: transparent;
       color: var(--el-text-color-secondary);
       font-size: 13px;
       cursor: pointer;
+      transition: background-color 0.18s, color 0.18s;
 
       &:hover { color: var(--el-text-color-primary); }
 
@@ -246,6 +253,8 @@ onUnmounted(() => {
         color: var(--el-text-color-primary);
         font-weight: 600;
       }
+
+      @media (prefers-reduced-motion: reduce) { transition: none; }
     }
   }
 
@@ -259,7 +268,7 @@ onUnmounted(() => {
       left: 0;
       display: grid;
       width: 100%;
-      gap: 16px;
+      gap: 20px;
     }
   }
 

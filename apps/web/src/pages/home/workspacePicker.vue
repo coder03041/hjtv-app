@@ -1,6 +1,6 @@
 <template>
-  <el-button v-if="!hideTrigger" class="workspaceButton" text :icon="IconFolder" :loading="selecting" :disabled="loading || disabled" :title="selectedDirectory || '选择工作目录'" aria-label="选择工作目录" @click="chooseDirectory">
-    <span class="directoryName">{{ selectedDirectory ? selectedDirectory.split(/[\\/]/).filter(Boolean).at(-1) || selectedDirectory : '工作目录' }}</span>
+  <el-button v-if="!hideTrigger" class="workspaceButton" :class="{ unselected: !selectedDirectory }" text :icon="IconFolder" :loading="selecting" :disabled="loading || disabled" :title="selectedDirectory || '选择工作目录'" aria-label="选择工作目录" @click="chooseDirectory">
+    <span class="directoryName">{{ selectedDirectoryName }}</span>
     <component :is="dialogVisible ? IconChevronUp : IconChevronDown" :size="14" aria-hidden="true" />
   </el-button>
   <el-dialog v-model="dialogVisible" :title="!publicWeb && isLocalMobile ? '选择手机工作目录' : '选择服务器工作目录'" width="min(680px, 92vw)" appendToBody :closeOnClickModal="!editing" :closeOnPressEscape="!editing" :showClose="!editing" @close="finishSelection?.(null)">
@@ -11,6 +11,7 @@
         <el-button :icon="IconFolderPlus" :disabled="loading || editing || !listing || !!browseError" @click="manageEntry('mkdir')">新建文件夹</el-button>
       </div>
       <el-alert v-if="browseError" :title="browseError" type="error" :closable="false" />
+      <el-text v-if="listing && !listing.path && !browseError" class="rootHint" type="info" size="small">{{ translate("请先选择一个空文件夹作为工作目录，画布和素材会保存在这里。") }}</el-text>
       <el-table v-loading="loading" :data="listing?.entries ?? []" height="300" emptyText="当前目录为空">
         <el-table-column label="名称" minWidth="160">
           <template #default="{ row }">
@@ -28,7 +29,7 @@
     </div>
     <template #footer>
       <el-button :disabled="editing" @click="dialogVisible = false">取消</el-button>
-      <el-button type="primary" :disabled="loading || editing || !listing || !!browseError" @click="confirmDirectory">选择此目录</el-button>
+      <el-button type="primary" :disabled="loading || editing || !listing || !listing.path || !!browseError" @click="confirmDirectory">选择此目录</el-button>
     </template>
   </el-dialog>
 </template>
@@ -36,12 +37,12 @@
 <script setup lang="ts">
 import axios from "axios";
 import { translate } from "@toonflow/i18n/vue";
-import { onBeforeUnmount, ref } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { IconFolder, IconFolderPlus, IconFile, IconChevronDown, IconChevronUp, IconArrowLeft } from "@tabler/icons-vue";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import { actualPlatform, isLocalMobile } from "@/lib/platform";
-import { publicWeb } from "@/stores/multiTenant";
+import { currentUser, publicWeb } from "@/stores/multiTenant";
 
 type WorkspaceEntry = { name: string; path: string; type: "file" | "directory" };
 type DirectoryListing = {
@@ -53,6 +54,13 @@ type DirectoryListing = {
 
 const selectedDirectory = defineModel<string>({ default: "" });
 const props = defineProps<{ disabled?: boolean; hideTrigger?: boolean }>();
+const selectedDirectoryName = computed(() => {
+  if (!selectedDirectory.value) return translate("选择工作目录");
+  const name = selectedDirectory.value.split(/[\\/]/).filter(Boolean).at(-1) || selectedDirectory.value;
+  const userId = currentUser.value?.role === "user" ? currentUser.value.id : "";
+  // ACT: 兼容旧状态中误选账号工作区根目录；根目录不是项目目录，避免把内部 UUID 直接展示给用户。
+  return userId && name.toLowerCase() === userId.toLowerCase() ? (currentUser.value?.userName || translate("工作区根目录")) : name;
+});
 const dialogVisible = ref(false);
 const selecting = ref(false);
 const loading = ref(false);
@@ -127,8 +135,12 @@ async function manageEntry(action: "mkdir" | "rename" | "remove", entry?: Worksp
         confirmButtonText: action === "mkdir" ? "创建" : "保存", cancelButtonText: "取消",
       });
       const name = value.trim();
-      if (action === "mkdir") await files.mkdir(name);
-      else if (entry && name !== entry.name) await files.rename(entry.path, name);
+      if (action === "mkdir") {
+        await files.mkdir(name);
+        await loadDirectory([directory.path, name].filter(Boolean).join("/"));
+        return;
+      }
+      if (entry && name !== entry.name) await files.rename(entry.path, name);
       else return;
     }
     if (entry?.type === "directory") {
@@ -144,7 +156,7 @@ async function manageEntry(action: "mkdir" | "rename" | "remove", entry?: Worksp
 }
 
 function confirmDirectory() {
-  if (loading.value || editing.value || !listing.value || browseError.value) return;
+  if (loading.value || editing.value || !listing.value || !listing.value.path || browseError.value) return;
   selectedDirectory.value = listing.value.absolutePath;
   finishSelection?.(listing.value.absolutePath);
   dialogVisible.value = false;
@@ -154,6 +166,15 @@ function confirmDirectory() {
 <style lang="scss" scoped>
 .workspaceButton {
   max-width: min(340px, 100%);
+  height: var(--ui-control-md);
+  padding: 0 12px;
+  border-radius: 999px;
+
+  &.unselected {
+    border: 1px dashed var(--el-color-primary-light-5);
+    background: var(--el-color-primary-light-9);
+    color: var(--el-color-primary);
+  }
 
   :deep(> span) { min-width: 0; gap: 6px; }
   .directoryName { overflow: hidden; text-overflow: ellipsis; }
@@ -173,6 +194,8 @@ function confirmDirectory() {
     .directoryPath { flex: 1; min-width: 0; }
     .el-button { flex-shrink: 0; }
   }
+
+  .rootHint { line-height: 1.5; }
 
   .entryName {
     max-width: 100%;

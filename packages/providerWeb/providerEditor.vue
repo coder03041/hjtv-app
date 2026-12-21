@@ -65,8 +65,13 @@
           </details>
           <div class="sectionHeading modelHeading">
             <h3>{{ translate("上游模型") }} <span class="modelCount">{{ models.length }}</span></h3>
-            <el-button :disabled="busy || !presetReady" @click="editModel()">{{ translate("添加模型") }}</el-button>
+            <div class="modelActions">
+              <el-button :icon="IconDownload" :loading="discovering" :disabled="busy || !presetReady" @click="openDiscoverModels()">{{ translate("获取模型列表") }}</el-button>
+              <el-button :disabled="busy || !presetReady" @click="editModel()">{{ translate("添加模型") }}</el-button>
+            </div>
           </div>
+          <p v-if="discovering" class="discoverHint">{{ translate("正在获取…") }}</p>
+          <p v-else-if="discoverError" class="discoverHint discoverError">{{ discoverError }}</p>
           <el-table :data="models" rowKey="id" :emptyText="translate('暂无模型')">
             <el-table-column prop="id" :label="translate('模型 ID')" minWidth="200" />
             <el-table-column prop="label" :label="translate('显示名称')" minWidth="170" />
@@ -85,6 +90,7 @@
     </template>
   </el-dialog>
   <modelEditor v-model="mediaEditorVisible" :model="editingModel" :models="models" @confirmed="saveMediaModel" />
+  <modelDiscoverDialog v-model="discoverVisible" :models="discoveredModels" :existingIds="modelIds" :kind="kind" @confirm="addDiscoveredModels" />
   <el-dialog v-model="textEditorVisible" :title="editingIndex === undefined ? translate('添加模型') : translate('编辑模型')" width="min(560px, calc(100vw - 32px))" alignCenter appendToBody destroyOnClose :closeOnClickModal="false">
     <el-form class="textModelForm" labelPosition="top" @submit.prevent="saveTextModel">
       <el-form-item :label="translate('模型 ID')" for="upstreamTextModelId" required><el-input id="upstreamTextModelId" v-model="textModel.id" :maxlength="256" /></el-form-item>
@@ -104,10 +110,12 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { translate } from "@toonflow/i18n/vue";
 import { ElAlert, ElButton, ElDialog, ElForm, ElFormItem, ElInput, ElInputNumber, ElOption, ElSegmented, ElSelect, ElTable, ElTableColumn, ElTag } from "element-plus";
+import { IconDownload } from "@tabler/icons-vue";
 import formCreate, { copyProviderRules, type Api, type Options } from "./formCreate";
 import modelEditor from "./modelEditorDialog.vue";
+import modelDiscoverDialog from "./modelDiscoverDialog.vue";
 import type { MediaProviderModel } from "./types";
-import type { ProviderConfiguration, ProviderDescription, ProviderInspection, ProviderKind, ProviderPreset } from "./providerTypes";
+import type { ProviderConfiguration, ProviderDescription, ProviderDiscoveredModel, ProviderInspection, ProviderKind, ProviderModelDiscovery, ProviderPreset } from "./providerTypes";
 import "element-plus/es/components/alert/style/css";
 import "element-plus/es/components/button/style/css";
 import "element-plus/es/components/dialog/style/css";
@@ -123,6 +131,7 @@ const props = defineProps<{
   saving: boolean;
   error?: string;
   inspect: (input: ProviderInspection, signal: AbortSignal) => Promise<ProviderDescription>;
+  discoverModels: (input: ProviderModelDiscovery, signal: AbortSignal) => Promise<ProviderDiscoveredModel[]>;
   listPresets: (kind: ProviderKind, signal: AbortSignal) => Promise<ProviderPreset[]>;
   getPresetSource: (kind: ProviderKind, id: string, signal: AbortSignal) => Promise<string>;
 }>();
@@ -164,9 +173,17 @@ const mediaEditorVisible = ref(false);
 const textEditorVisible = ref(false);
 const textModel = ref<{ id: string; label: string; contextWindow?: number; maxOutputTokens?: number }>({ id: "", label: "" });
 const modelError = ref("");
+const discovering = ref(false);
+const discoverError = ref("");
+const discoveredModels = ref<ProviderDiscoveredModel[]>([]);
+const discoverVisible = ref(false);
+const modelIds = computed(() => models.value.map(model => model.id));
 let inspectionRequest: AbortController | undefined;
 let presetsRequest: AbortController | undefined;
 let presetSourceRequest: AbortController | undefined;
+let discoveryRequest: AbortController | undefined;
+let discoveryTimer: ReturnType<typeof setTimeout> | undefined;
+let autoDiscoverSignature = "";
 let textModelExtra: Record<string, unknown> = {};
 let sourceRead = 0;
 
@@ -189,7 +206,12 @@ function applyDescription(value: ProviderDescription) {
 watch([visible, () => props.kind], ([value]) => {
   stopInspection();
   stopPresetRequests();
+  stopDiscovery();
   sourceRead++;
+  discoverError.value = "";
+  discoveredModels.value = [];
+  discoverVisible.value = false;
+  autoDiscoverSignature = "";
   if (!value) return;
   localError.value = "";
   fileName.value = "";
@@ -213,6 +235,34 @@ watch([visible, method, () => props.kind], ([isVisible, value]) => {
   sourceRead++;
   if (isVisible && value === "preset") void loadPresets();
 }, { immediate: true });
+
+watch(
+  [visible, method, inspected, () => props.kind, () => textConnection.value.apiUrl, () => textConnection.value.protocol, () => textConnection.value.apiKey, headers, formValues, () => models.value.length],
+  () => {
+    clearTimeout(discoveryTimer);
+    discoveryTimer = undefined;
+    if (!visible.value || props.kind !== "text" || (method.value !== "manual" && !inspected.value)) return;
+    if (models.value.length) return;
+    let input: ProviderModelDiscovery;
+    try { input = discoveryInput(); } catch { return; }
+    const apiUrl = String(input.config.apiUrl ?? "").trim();
+    const apiKey = String(input.config.apiKey ?? "").trim();
+    if (!apiUrl || !apiKey) return;
+    try {
+      const url = new URL(apiUrl);
+      if (!["http:", "https:"].includes(url.protocol)) return;
+    } catch { return; }
+    const signature = JSON.stringify([apiUrl, input.config.protocol, apiKey, input.config.headers]);
+    if (signature === autoDiscoverSignature) return;
+    autoDiscoverSignature = signature;
+    if (discovering.value) stopDiscovery();
+    discoveryTimer = setTimeout(() => {
+      if (!visible.value || models.value.length) return;
+      void runDiscovery(input, { auto: true });
+    }, 600);
+  },
+  { flush: "post", deep: true },
+);
 
 async function loadPresets() {
   if (!visible.value || method.value !== "preset") return;
@@ -310,6 +360,97 @@ function currentConfig() {
   return config;
 }
 
+function stopDiscovery() {
+  clearTimeout(discoveryTimer);
+  discoveryTimer = undefined;
+  const pending = discoveryRequest;
+  discoveryRequest = undefined;
+  discovering.value = false;
+  pending?.abort();
+}
+
+function discoveryInput(): ProviderModelDiscovery {
+  if (props.kind === "text") {
+    if (method.value !== "manual" && !inspected.value) throw new Error(translate("请先解析修改后的供应商代码"));
+    const config = { ...clone(formApi.value?.formData() ?? formValues.value) };
+    config.apiUrl = textConnection.value.apiUrl.trim();
+    config.protocol = textConnection.value.protocol;
+    if (method.value === "manual" || !formRules.value.length) config.apiKey = textConnection.value.apiKey;
+    if (!String(config.apiUrl ?? "").trim()) throw new Error(translate("请填写接口地址"));
+    let parsedHeaders: unknown;
+    try { parsedHeaders = JSON.parse(headers.value); } catch { throw new Error(translate("请求头必须是 JSON 对象")); }
+    if (!parsedHeaders || typeof parsedHeaders !== "object" || Array.isArray(parsedHeaders) || Object.values(parsedHeaders).some(item => typeof item !== "string")) throw new Error(translate("请求头必须是 JSON 对象"));
+    config.headers = parsedHeaders;
+    delete config.models;
+    return { kind: "text", config };
+  }
+  if (!source.value.trim()) throw new Error(translate("请先解析修改后的供应商代码"));
+  const config = { ...clone(draft.value.config), ...clone(formApi.value?.formData() ?? formValues.value) };
+  delete config.models;
+  return { kind: "media", source: source.value, config };
+}
+
+function toProviderModel(item: ProviderDiscoveredModel): MediaProviderModel {
+  if (item.model) return clone(item.model);
+  return {
+    id: item.id,
+    label: item.label || item.id,
+    type: "text",
+    ...(item.contextWindow != null ? { contextWindow: item.contextWindow } : {}),
+    ...(item.maxOutputTokens != null ? { maxOutputTokens: item.maxOutputTokens } : {}),
+  };
+}
+
+async function runDiscovery(input: ProviderModelDiscovery, options: { auto: boolean }) {
+  stopDiscovery();
+  const request = new AbortController();
+  discoveryRequest = request;
+  discovering.value = true;
+  discoverError.value = "";
+  try {
+    const items = await props.discoverModels(input, request.signal);
+    if (request.signal.aborted || !visible.value) return;
+    discoveredModels.value = Array.isArray(items) ? items : [];
+    if (options.auto) {
+      const textModels = discoveredModels.value.filter(model => model.type === "text");
+      if (!models.value.length && textModels.length) models.value = textModels.map(toProviderModel);
+      return;
+    }
+    if (discoveredModels.value.length) discoverVisible.value = true;
+    else discoverError.value = translate("未获取到模型");
+  } catch (cause) {
+    if (!request.signal.aborted) discoverError.value = cause instanceof Error ? cause.message : translate("获取模型列表失败");
+  } finally {
+    if (discoveryRequest === request) {
+      discoveryRequest = undefined;
+      discovering.value = false;
+    }
+  }
+}
+
+async function openDiscoverModels() {
+  if (busy.value || discovering.value || !presetReady.value) return;
+  localError.value = "";
+  let input: ProviderModelDiscovery;
+  try { input = discoveryInput(); }
+  catch (cause) { localError.value = cause instanceof Error ? cause.message : translate("获取模型列表失败"); return; }
+  await runDiscovery(input, { auto: false });
+}
+
+async function addDiscoveredModels(picked: ProviderDiscoveredModel[]) {
+  if (!picked.length) return;
+  const next = clone(models.value);
+  const existing = new Set(next.map(model => model.id));
+  for (const item of picked) {
+    if (existing.has(item.id)) continue;
+    existing.add(item.id);
+    next.push(toProviderModel(item));
+  }
+  if (next.length === models.value.length) return;
+  if (props.kind === "media") { await inspectSource(next); return; }
+  models.value = next;
+}
+
 async function inspectSource(nextModels?: MediaProviderModel[]) {
   if (busy.value || !presetReady.value || !source.value.trim()) return;
   inspectionRequest?.abort();
@@ -381,7 +522,7 @@ function saveProvider() {
 }
 
 function stopInspection() { const pending = inspectionRequest; inspectionRequest = undefined; inspecting.value = false; pending?.abort(); }
-function closeEditor() { stopInspection(); stopPresetRequests(); sourceRead++; formApi.value = undefined; mediaEditorVisible.value = textEditorVisible.value = false; draft.value.config = {}; formValues.value = {}; textConnection.value.apiKey = ""; }
+function closeEditor() { stopInspection(); stopPresetRequests(); stopDiscovery(); sourceRead++; formApi.value = undefined; mediaEditorVisible.value = textEditorVisible.value = discoverVisible.value = false; draft.value.config = {}; formValues.value = {}; textConnection.value.apiKey = ""; }
 onBeforeUnmount(closeEditor);
 </script>
 
@@ -397,7 +538,8 @@ onBeforeUnmount(closeEditor);
   .presetError { margin-top: 12px; }
   .fileRow { display: flex; gap: 12px; width: 100%; .el-input { min-width: 0; flex: 1; } }
   .inspectRow { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: -4px 0 24px; color: var(--el-text-color-secondary); font-size: 13px; span { min-width: 0; overflow-wrap: anywhere; } .el-button { flex-shrink: 0; } }
-  .sectionHeading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 28px 0 20px; padding-top: 24px; border-top: 1px solid var(--el-border-color-lighter); h3 { margin: 0; font-size: 15px; font-weight: 600; } .modelCount { margin-inline-start: 8px; color: var(--el-text-color-secondary); font-weight: 400; font-variant-numeric: tabular-nums; } }
+  .sectionHeading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 28px 0 20px; padding-top: 24px; border-top: 1px solid var(--el-border-color-lighter); h3 { margin: 0; font-size: 15px; font-weight: 600; } .modelCount { margin-inline-start: 8px; color: var(--el-text-color-secondary); font-weight: 400; font-variant-numeric: tabular-nums; } .modelActions { display: flex; flex-wrap: wrap; gap: 8px; .el-button + .el-button { margin-left: 0; } } }
+  .discoverHint { margin: -12px 0 12px; font-size: 13px; line-height: 1.5; color: var(--el-text-color-secondary); &.discoverError { color: var(--el-color-danger); } }
   .formGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; .wideField { grid-column: 1 / -1; } }
   .advancedSettings { margin: 0 0 12px; summary { width: fit-content; padding-block: 8px; cursor: pointer; color: var(--el-text-color-regular); } }
   .formError { margin-top: 20px; }

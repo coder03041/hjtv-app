@@ -7,7 +7,7 @@ import { canvasSchemas, isNodeToolAllowed, nodeToolPermissionsSchema } from "@to
 import { getRuntimePlatform } from "@/lib/platform";
 import { importImage } from "@/utils/workspace/chatImages";
 import { basename, dirname, join, relative, resolve } from "node:path";
-import { access, constants, copyFile, createReadStream, mkdir, readFile, readdir, stat, withFileAccess } from "@toonflow/file";
+import { access, constants, copyFile, createReadStream, lstat, mkdir, readFile, readdir, realpath, stat, withFileAccess } from "@toonflow/file";
 import {
   defineTool, createReadToolDefinition, createWriteToolDefinition, createEditToolDefinition, createLsToolDefinition,
   detectSupportedImageMimeTypeFromFile, type ToolDefinition,
@@ -19,17 +19,39 @@ import { isWithin, resolveWorkspacePath, writeWorkspaceFile, renameWorkspaceFile
 import { listTools, loadTool, validateToolConfig } from "@/utils/plugins/tools";
 import { listNodeServerTools, loadNodeServerTool } from "@/utils/plugins/nodes";
 import { createPluginModelContext } from "@/utils/plugins/modelContext";
-import { createSkillContext } from "@/agent/skills";
+import { createSkillContext, loadAgentSkills } from "@/agent/skills";
 import { createAssetContext } from "@/agent/assets";
 import { readDocument } from "@/utils/documents";
 import { createMcpAgentTools } from "@/utils/mcp/servers";
 import { createPluginMarketTools } from "./pluginMarket";
 import { currentIdentity } from "@/utils/multiTenant/context";
 import { modelGateway, requireDirectModelAccess } from "@/utils/multiTenant/gateway";
+import { isEnabled as isMultiTenantEnabled } from "@/utils/multiTenant/mode";
 import * as mediaTasks from "@/utils/media/tasks";
+
+const tenantBlockedToolPattern = /shell|bash|zsh|powershell|cmd|ffmpeg|ffprobe|browser|mcp|localmodels?|sandbox|terminal|command|exec|script|python|spawn|developplugin|plugindeveloper/i;
+const tenantBlockedToolRawPattern = /终端|命令行|宿主机/;
+
+function tenantToolLabelBlocked(value: unknown) {
+  if (typeof value !== "string") return false;
+  return tenantBlockedToolRawPattern.test(value)
+    || tenantBlockedToolPattern.test(value)
+    || tenantBlockedToolPattern.test(value.replace(/[^a-z0-9]/gi, ""));
+}
+
+export function isTenantPluginAllowed(name: string, displayName: string, metadata?: object) {
+  const localModels = metadata && "localModels" in metadata ? metadata.localModels : undefined;
+  const hasLocalModels = localModels !== undefined && (!Array.isArray(localModels) || localModels.length > 0);
+  return !tenantToolLabelBlocked(name) && !tenantToolLabelBlocked(displayName) && !hasLocalModels;
+}
+
+export function isTenantToolAllowed(tool: ToolDefinition & { type?: unknown }) {
+  return ![tool.name, tool.label, tool.type].some(tenantToolLabelBlocked);
+}
 
 export function createAgentToolContext(cwd: string, config: Record<string, unknown> = {}, canvas?: CanvasContext, question?: QuestionContext, workspaceAvailable = true): ToolContext {
   const actor = currentIdentity();
+  const tenantUser = isMultiTenantEnabled() && actor?.role !== "admin";
   const sourceCanvas = canvas;
   if (sourceCanvas) {
     canvas = {
@@ -48,7 +70,7 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
       },
     };
   }
-  const skillsDirectory = join(dirname(conf.path), "skills");
+  const skillsDirectory = resolve(join(dirname(conf.path), "skills"));
   const requireWorkspace = () => { if (!workspaceAvailable) throw new Error("此对话未提供工作目录，无法使用文件或媒体操作"); };
   async function generate(mediaType: "image" | "video" | "audio", request: MediaGenerationRequest, signal?: AbortSignal) {
     requireWorkspace();
@@ -59,11 +81,60 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
     await mediaTasks.start(cwd, taskId, mediaType, request, {}, actor);
     return mediaTasks.wait(cwd, taskId, actor, signal);
   }
+  async function resolveTenantSkillPath(absolute: string) {
+    const rootInfo = await lstat(skillsDirectory).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (!rootInfo || rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) {
+      throw Object.assign(new Error("技能根目录无效"), { status: 403 });
+    }
+    const actualRoot = await realpath(skillsDirectory);
+    let relativeTarget: string | undefined;
+    if (isWithin(skillsDirectory, absolute)) relativeTarget = relative(skillsDirectory, absolute);
+    else if (isWithin(actualRoot, absolute)) relativeTarget = relative(actualRoot, absolute);
+    if (!relativeTarget || relativeTarget === ".") throw Object.assign(new Error("不能枚举全局技能根目录"), { status: 403 });
+    if (relativeTarget.split(/[\\/]/).some(part => !part || part === "..")) {
+      throw Object.assign(new Error("技能路径不能越出允许范围"), { status: 403 });
+    }
+    let current = actualRoot;
+    for (const part of relativeTarget.split(/[\\/]/)) {
+      current = resolve(current, part);
+      const info = await lstat(current).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return null;
+        throw error;
+      });
+      if (!info) break;
+      if (info.isSymbolicLink()) throw Object.assign(new Error("不能通过符号链接访问技能文件"), { status: 403 });
+    }
+    const { path: resolved } = await resolveWorkspacePath(actualRoot, relativeTarget, true);
+    for (const skill of loadAgentSkills(cwd).skills) {
+      const skillFile = resolve(skill.filePath);
+      const skillRelative = isWithin(skillsDirectory, skillFile)
+        ? relative(skillsDirectory, skillFile)
+        : isWithin(actualRoot, skillFile) ? relative(actualRoot, skillFile) : undefined;
+      if (!skillRelative) continue;
+      const skillDirectory = dirname(skillRelative);
+      const directorySkill = basename(skillFile).toLowerCase() === "skill.md" && skillDirectory !== ".";
+      if (directorySkill && isWithin(join(actualRoot, skillDirectory), resolved)) return resolved;
+      if (!directorySkill && join(actualRoot, skillRelative) === resolved) return resolved;
+    }
+    throw Object.assign(new Error("普通账号只能读取已启用技能目录内的文件"), { status: 403 });
+  }
   const resolvePath = async (path: string, readOnly = false) => {
     requireWorkspace();
     const absolute = resolve(cwd, path);
-    const root = readOnly && isWithin(skillsDirectory, absolute) ? skillsDirectory : cwd;
-    return (await resolveWorkspacePath(root, relative(root, absolute), true)).path;
+    const actualSkillsDirectory = await realpath(skillsDirectory).catch(() => undefined);
+    const insideSkills = isWithin(skillsDirectory, absolute) || !!actualSkillsDirectory && isWithin(actualSkillsDirectory, absolute);
+    if (tenantUser && insideSkills) {
+      if (!readOnly) throw Object.assign(new Error("普通账号不能修改宿主全局技能"), { status: 403 });
+      return resolveTenantSkillPath(absolute);
+    }
+    if (!tenantUser && readOnly && insideSkills) {
+      const root = isWithin(skillsDirectory, absolute) ? skillsDirectory : actualSkillsDirectory!;
+      return (await resolveWorkspacePath(root, relative(root, absolute), true)).path;
+    }
+    return (await resolveWorkspacePath(cwd, relative(cwd, absolute), true)).path;
   };
   const withWritePaths = async (paths: string[], operation: (targets: string[]) => Promise<void>) => {
     const targets = await Promise.all(paths.map(path => resolvePath(path)));
@@ -123,13 +194,29 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
       await copyFile(source, destination, exclusive ? constants.COPYFILE_EXCL : 0);
     }),
   };
+  const skillContext = workspaceAvailable ? createSkillContext(cwd) : undefined;
+  const assertFfmpegAllowed = () => {
+    if (tenantUser) throw Object.assign(new Error("当前账号无权限使用 FFmpeg 工具"), { status: 403 });
+  };
+  const restrictedSkills = skillContext && tenantUser ? {
+    ...skillContext,
+    create(request: Parameters<typeof skillContext.create>[0], signal?: AbortSignal) {
+      if (request.scope === "global") throw Object.assign(new Error("普通账号不能创建全局技能"), { status: 403 });
+      return skillContext.create({ ...request, scope: "workspace" }, signal);
+    },
+    update(request: Parameters<typeof skillContext.update>[0], signal?: AbortSignal) {
+      if (request.scope === "global") throw Object.assign(new Error("普通账号不能修改全局技能"), { status: 403 });
+      return skillContext.update({ ...request, scope: "workspace" }, signal);
+    },
+  } : skillContext;
   return {
     cwd, config, files, resolvePath, writeFile: files.writeFile, canvas, question, requireDirectModelAccess,
     model: createPluginModelContext(),
-    skills: workspaceAvailable ? createSkillContext(cwd) : undefined, assets: workspaceAvailable ? createAssetContext(cwd) : undefined,
-    browser: createBrowserContext(cwd),
+    skills: restrictedSkills,
+    assets: workspaceAvailable ? createAssetContext(cwd) : undefined,
+    browser: tenantUser ? undefined : createBrowserContext(cwd),
     // ACT: OHOS 使用禁用 WASM 的嵌入式 Node，无法启动当前沙盒子进程。
-    sandbox: workspaceAvailable && getRuntimePlatform().os !== "ohos" ? createSandboxContext({ files, resolvePath }) : undefined,
+    sandbox: workspaceAvailable && !tenantUser && getRuntimePlatform().os !== "ohos" ? createSandboxContext({ files, resolvePath }) : undefined,
     asr: {
       async transcribe(path, options = {}) {
         requireWorkspace();
@@ -143,8 +230,16 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
         return result;
       },
     },
-    ffmpeg: signal => { requireWorkspace(); return createWorkspaceFfmpeg(cwd, signal); },
-    executeFfmpeg: (request, emit, signal) => { requireWorkspace(); return executeWorkspaceFfmpeg(cwd, request, emit, signal); },
+    ffmpeg: async signal => {
+      assertFfmpegAllowed();
+      requireWorkspace();
+      return createWorkspaceFfmpeg(cwd, signal);
+    },
+    executeFfmpeg: async (request, emit, signal) => {
+      assertFfmpegAllowed();
+      requireWorkspace();
+      return executeWorkspaceFfmpeg(cwd, request, emit, signal);
+    },
     media: workspaceAvailable ? {
       listModels: listMediaModels,
       generateImage: (request, signal) => generate("image", request, signal),
@@ -171,13 +266,21 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
 }
 
 export async function createAgentTools(cwd: string, canvas?: CanvasContext, question?: QuestionContext, includeMcp = true): Promise<ToolDefinition[]> {
-  const tools = createPluginMarketTools(question);
+  const tenantUser = isMultiTenantEnabled() && currentIdentity()?.role !== "admin";
+  const tools = tenantUser ? [] : createPluginMarketTools(question);
   // 记录工具来源：重名时报出两个插件，例如旧版 word3dMap 节点与内置白模预演都提供 kilnPrepare。
   const names = new Map(tools.map(tool => [tool.name, "hjtv"]));
   const context = createAgentToolContext(cwd, {}, canvas, question);
+  function restrictedHostTool(tool: ToolDefinition) {
+    return tenantUser && !isTenantToolAllowed(tool as ToolDefinition & { type?: unknown });
+  }
+  function restrictedPlugin(name: string, displayName: string) {
+    return tenantUser && !isTenantPluginAllowed(name, displayName);
+  }
   function appendTools(definitions: ToolDefinition[], prompt: string, label: string) {
     for (const tool of definitions) {
       if (!tool.name || typeof tool.execute !== "function") throw new Error(t`${label} 返回了无效的工具`);
+      if (restrictedHostTool(tool)) continue;
       const owner = names.get(tool.name);
       const duplicate = `${tool.name} ("${owner}", "${label}")`;
       if (owner) throw new Error(t`工具名称重复：${duplicate}`);
@@ -186,29 +289,39 @@ export async function createAgentTools(cwd: string, canvas?: CanvasContext, ques
     }
   }
   // 第三方插件的原始异常（如 Invalid URL）不带来源，补上插件名称再抛出，便于用户定位后禁用或修复。
-  async function appendPluginTools(label: string, load: () => Promise<{ definitions: ToolDefinition[]; prompt?: string }>) {
-    let result: { definitions: ToolDefinition[]; prompt?: string };
+  async function appendPluginTools(label: string, load: () => Promise<{ definitions: ToolDefinition[]; prompt?: string; metadata?: object }>) {
+    let result: { definitions: ToolDefinition[]; prompt?: string; metadata?: object };
     try { result = await load(); }
     catch (error) { throw new Error(`${label}：${translateError(error)}`, { cause: error }); }
+    if (tenantUser && result.metadata && !isTenantPluginAllowed(label, label, result.metadata)) return;
     appendTools(result.definitions, result.prompt ?? "", label);
   }
   const nodeServices = await listNodeServerTools();
   for (const item of nodeServices) {
+    if (restrictedPlugin(item.name, item.displayName)) continue;
     await appendPluginTools(item.displayName, async () => {
       const { plugin, metadata, config } = await loadNodeServerTool(item.name);
-      return { definitions: await plugin.createTools({ ...context, config }), prompt: metadata.prompt };
+      if (tenantUser && !isTenantPluginAllowed(item.name, item.displayName, metadata)) {
+        return { definitions: [], prompt: "" };
+      }
+      return { definitions: await plugin.createTools({ ...context, config }), prompt: metadata.prompt, metadata };
     });
   }
   for (const item of await listTools()) {
     if (nodeServices.some(node => node.name === item.name)) continue;
     if (!item.enabled) continue;
+    if (restrictedPlugin(item.name, item.displayName)) continue;
+    if (tenantUser && !isTenantPluginAllowed(item.name, item.displayName, item)) continue;
     if (item.loadError) throw new Error(`${item.displayName}：${item.loadError}`);
     await appendPluginTools(item.displayName, async () => {
       const { plugin, metadata } = await loadTool(item.name);
+      if (tenantUser && !isTenantPluginAllowed(item.name, item.displayName, metadata)) {
+        return { definitions: [], prompt: "" };
+      }
       const config = validateToolConfig(plugin, item.config);
-      return { definitions: await plugin.createTools({ ...context, config }), prompt: metadata.prompt };
+      return { definitions: await plugin.createTools({ ...context, config }), prompt: metadata.prompt, metadata };
     });
   }
-  if (includeMcp) appendTools(await createMcpAgentTools(), "", "MCP");
+  if (includeMcp && !tenantUser) appendTools(await createMcpAgentTools(), "", "MCP");
   return tools;
 }

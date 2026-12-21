@@ -4628,5 +4628,8 @@
   "Windows 更新": "Mga update sa Windows",
   "Windows 通知": "Mga notification sa Windows",
   "逐帧拉片": "Frame-by-frame breakdown",
-  "从视频或视频生成节点可一键创建并自动连线，默认不在添加节点菜单显示，可在「节点菜单管理」中开启。默认本地提取关键帧、片段和原音轨，开启 AI 后可逐镜头分析并总结全片。": "Gumawa at awtomatikong i-link sa isang click mula sa video o video generation node. Hindi ito ipinapakita sa menu ng pagdagdag ng node bilang default; i-on ito sa \"Pamahalaan ang menu ng node\". Lokal na kinukuha ang mga keyframe, clip, at orihinal na audio bilang default. I-on ang AI para suriin ang bawat shot at ibuod ang buong video."
+  "从视频或视频生成节点可一键创建并自动连线，默认不在添加节点菜单显示，可在「节点菜单管理」中开启。默认本地提取关键帧、片段和原音轨，开启 AI 后可逐镜头分析并总结全片。": "Gumawa at awtomatikong i-link sa isang click mula sa video o video generation node. Hindi ito ipinapakita sa menu ng pagdagdag ng node bilang default; i-on ito sa \"Pamahalaan ang menu ng node\". Lokal na kinukuha ang mga keyframe, clip, at orihinal na audio bilang default. I-on ang AI para suriin ang bawat shot at ibuod ang buong video.",
+  "仅未添加": "Hindi pa naidagdag lamang",
+  "全选当前筛选": "Piliin lahat ng nasala",
+  "清空选择": "Burahin ang pagpili"
 }

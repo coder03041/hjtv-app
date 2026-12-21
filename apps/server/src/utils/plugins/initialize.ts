@@ -7,7 +7,8 @@ export default async function initializePlugins(targetDirectory: string, sourceD
     if (error.code === "ENOENT") return null;
     throw error;
   });
-  if (initialized !== null && (revision === undefined || initialized === revision)) return;
+  const directoryMode = fileFilter === undefined && revision === undefined;
+  if (initialized !== null && !directoryMode && (revision === undefined || initialized === revision)) return;
 
   const entries = await readdir(sourceDirectory, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return null;
@@ -15,9 +16,15 @@ export default async function initializePlugins(targetDirectory: string, sourceD
   });
   if (!entries) return;
   await mkdir(targetDirectory, { recursive: true });
-  const files = entries.filter(file => fileFilter
+  let files = entries.filter(file => fileFilter
     ? file.isFile() && (fileFilter instanceof RegExp ? fileFilter.test(file.name) : fileFilter.includes(file.name))
     : file.isDirectory());
+  if (directoryMode && initialized !== null) {
+    const current = new Set((await readdir(targetDirectory, { withFileTypes: true }))
+      .filter(entry => entry.isDirectory())
+      .map(entry => entry.name));
+    files = files.filter(file => !current.has(file.name));
+  }
   if (!files.length && revision === undefined) return;
   for (const file of files) {
     const source = resolve(sourceDirectory, file.name);

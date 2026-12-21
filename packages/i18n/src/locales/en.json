@@ -4628,5 +4628,8 @@
   "Windows 更新": "Windows updates",
   "Windows 通知": "Windows notifications",
   "逐帧拉片": "Frame-by-frame breakdown",
-  "从视频或视频生成节点可一键创建并自动连线，默认不在添加节点菜单显示，可在「节点菜单管理」中开启。默认本地提取关键帧、片段和原音轨，开启 AI 后可逐镜头分析并总结全片。": "Create and connect it in one click from a video or video generation node. It is hidden from the Add node menu by default; turn it on in \"Node menu management\". It extracts keyframes, clips, and the original audio track locally by default. Turn on AI for per-shot analysis and a video summary."
+  "从视频或视频生成节点可一键创建并自动连线，默认不在添加节点菜单显示，可在「节点菜单管理」中开启。默认本地提取关键帧、片段和原音轨，开启 AI 后可逐镜头分析并总结全片。": "Create and connect it in one click from a video or video generation node. It is hidden from the Add node menu by default; turn it on in \"Node menu management\". It extracts keyframes, clips, and the original audio track locally by default. Turn on AI for per-shot analysis and a video summary.",
+  "仅未添加": "Not added only",
+  "全选当前筛选": "Select all filtered",
+  "清空选择": "Clear selection"
 }

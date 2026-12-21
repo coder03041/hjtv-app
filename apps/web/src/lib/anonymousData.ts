@@ -143,8 +143,11 @@ export function registerAnonymousData() {
       events,
       agent,
     };
+    const telemetryUrl = (import.meta.env.VITE_TELEMETRY_URL as string | undefined)?.trim()
+      || (import.meta.env.MODE === "production" ? "https://api.huiyun-ai.cn/web/telemetry/report" : "");
+    if (!telemetryUrl) return;
     void axios
-      .post("https://api.huiyun-ai.cn/web/telemetry/report", data, {
+      .post(telemetryUrl, data, {
         adapter: "fetch",
         fetchOptions: { keepalive: true, referrerPolicy: "no-referrer" },
         withCredentials: false,

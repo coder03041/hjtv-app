@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import type { CanvasInfo } from "@toonflow/tools-scaffold/runtime";
+import { agentErrorDetails } from "@/agent/runtime/types";
 import type { AgentEvent } from "@/agent/runtime/types";
 import { validateFields } from "@/lib/middleware";
 import u from "@/utils";
@@ -8,21 +9,29 @@ import { translateError, translateMessage } from "@/lib/i18n";
 import { thinkingLevels } from "@/lib/modelReasoning";
 import { getAgentModelConfiguration } from "@/agent/runtime/model";
 import { timeZoneSchema } from "@/agent/runtime/schedule";
+import { skillExpertIdPattern } from "@toonflow/multi-tenant-experts/config";
 
 const inputSchema = z.object({
-  prompt: z.string().trim(), directory: z.string().min(1),
+  prompt: z.string().trim(),
+  directory: z.string().min(1),
   operation: z.literal("compact").optional(),
   runId: z.uuid().optional(),
   expectedRunId: z.uuid().optional(),
   attachments: u.agent.agentAttachmentsSchema.optional(),
   mentions: u.agent.agentMentionsSchema.optional(),
-  providerId: z.string().min(1), modelId: z.string().min(1),
+  providerId: z.string().min(1),
+  modelId: z.string().min(1),
   thinkingLevel: z.enum(thinkingLevels).optional(),
   timeZone: timeZoneSchema.optional(),
   sessionFile: z.string().regex(/^[\w-]+\.jsonl$/).optional(),
-  goalStart: z.strictObject({ id: z.uuid(), revision: z.number().int().positive() }).optional(),
+  goalStart: z.strictObject({
+    id: z.uuid(),
+    revision: z.number().int().positive(),
+  }).optional(),
   resendFrom: z.string().min(1).max(128).optional(),
   streamingBehavior: z.enum(["steer", "followUp"]).optional(),
+  expertId: z.union([z.literal(""), z.string().regex(skillExpertIdPattern)]).optional(),
+  creationMode: z.enum(["manual", "auto"]).optional(),
   canvas: z.strictObject({
     // 允许空 id：尚未打开画布时前端仍会带上画布上下文，Agent 可据此调用 addCanvas/getCanvas。
     id: z.string().max(256),
@@ -38,8 +47,17 @@ const inputSchema = z.object({
 
 export default Router().post("/", validateFields(inputSchema.shape), async (req, res) => {
   const { directory, canvas, runId = crypto.randomUUID(), ...options } = inputSchema.parse(req.body);
-  if (options.operation === "compact" && (!options.sessionFile || options.prompt.trim().length > 8000 || options.resendFrom || options.streamingBehavior ||
-    options.expectedRunId || options.goalStart || options.attachments?.length || options.mentions?.length || canvas)) {
+  if (options.operation === "compact" && (
+    !options.sessionFile
+    || options.prompt.trim().length > 8000
+    || options.resendFrom
+    || options.streamingBehavior
+    || options.expectedRunId
+    || options.goalStart
+    || options.attachments?.length
+    || options.mentions?.length
+    || canvas
+  )) {
     throw Object.assign(new Error("请在空闲的主对话中单独压缩上下文"), { status: 400 });
   }
   if (options.goalStart && (!options.sessionFile || options.streamingBehavior || options.expectedRunId || options.resendFrom)) {
@@ -55,8 +73,16 @@ export default Router().post("/", validateFields(inputSchema.shape), async (req,
   let send: ((event: AgentEvent) => void) | undefined;
   let unregister = () => {};
   const finished = Promise.withResolvers<void>();
-  const close = () => { clearInterval(heartbeat); bridge?.dispose(); questions?.dispose(); controller.abort(); };
-  const stop = () => { controller.abort(new DOMException("已停止生成", "AbortError")); close(); };
+  const close = () => {
+    clearInterval(heartbeat);
+    bridge?.dispose();
+    questions?.dispose();
+    controller.abort();
+  };
+  const stop = () => {
+    controller.abort(new DOMException("已停止生成", "AbortError"));
+    close();
+  };
   res.once("close", close);
   req.once("aborted", close);
   req.socket.once("close", close);
@@ -69,7 +95,11 @@ export default Router().post("/", validateFields(inputSchema.shape), async (req,
     const cwd = await workspace;
     controller.signal.throwIfAborted();
     if (options.operation !== "compact") await getAgentModelConfiguration(options.providerId, options.modelId, options.thinkingLevel);
-    res.set({ "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no" });
+    res.set({
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      "X-Accel-Buffering": "no",
+    });
     res.flushHeaders();
     send = (event: AgentEvent) => {
       if (event.type === "error") event = { ...event, message: translateMessage(event.message) };
@@ -82,11 +112,23 @@ export default Router().post("/", validateFields(inputSchema.shape), async (req,
     heartbeat = setInterval(() => {
       if (!res.destroyed && !res.writableEnded && !res.writableNeedDrain) res.write("\n");
     }, 20000);
-    await u.agent.run({ ...options, runId, cwd, canvas: bridge?.context, question: questions.context, signal: controller.signal, onCancel: stop }, send);
+    await u.agent.run({
+      ...options,
+      runId,
+      cwd,
+      canvas: bridge?.context,
+      question: questions.context,
+      signal: controller.signal,
+      onCancel: stop,
+    }, send);
     send({ type: "done" });
   } catch (error) {
     if (!res.headersSent) throw error;
-    send?.({ type: "error", message: error instanceof Error ? translateError(error) : translateMessage("Agent 运行失败") });
+    send?.({
+      type: "error",
+      message: error instanceof Error ? translateError(error) : translateMessage("Agent 运行失败"),
+      ...agentErrorDetails(error),
+    });
   } finally {
     clearInterval(heartbeat);
     res.off("close", close);

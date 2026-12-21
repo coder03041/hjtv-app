@@ -91,9 +91,16 @@ export async function uninstall(name: string) {
 }
 
 export async function locate(name: string, path?: string) {
-  const { actualRoot, mainTarget, baseDir, isDirectorySkill } = await resolveSkill(name);
+  const { root, actualRoot, mainTarget, baseDir, isDirectorySkill } = await resolveSkill(name);
   if (!path) return { target: mainTarget, isMain: true };
-  if (!isDirectorySkill) throw Object.assign(new Error("该技能没有可编辑的附属文件"), { status: 400 });
+  if (!isDirectorySkill) {
+    const mainPath = relative(root, mainTarget).split(sep).join("/");
+    const normalizedPath = path.replace(/\\/g, "/");
+    if (normalizedPath === mainPath || normalizedPath === basename(mainTarget)) {
+      return { target: mainTarget, isMain: true };
+    }
+    throw Object.assign(new Error("该技能没有可编辑的附属文件"), { status: 400 });
+  }
   const parts = validatePath(path);
   if (parts.length === 1 && parts[0]!.toLowerCase() === orderFileName.toLowerCase()) {
     throw Object.assign(new Error("该文件由系统管理，不能直接编辑"), { status: 403 });
@@ -101,7 +108,8 @@ export async function locate(name: string, path?: string) {
   const target = resolve(baseDir, path);
   if (!isWithin(baseDir, target)) throw Object.assign(new Error("文件路径超出技能目录"), { status: 403 });
   await verifyChain(actualRoot, baseDir, target);
-  return { target, isMain: target === mainTarget };
+  const relativePath = relative(baseDir, target).split(sep).join("/").toLowerCase();
+  return { target, isMain: relativePath === "skill.md" };
 }
 
 // 供新增文件与移动的目标路径复用：父目录须已存在，目标本身不能已存在。

@@ -24,6 +24,7 @@ export type AgentAutomationCommand =
   | { action: "pause" | "resume" | "cancel" | "delete"; id: string; revision: number };
 
 export type AgentPlan = { active: boolean };
+export type AgentCreationMode = "manual" | "auto";
 export type AgentGoal = {
   id: string; revision: number; objective: string; status: "active" | "paused" | "completed" | "blocked";
   rounds: number; maxRounds: number; reason?: string; running: boolean;
@@ -85,6 +86,67 @@ export type AgentPeerMessage = {
   startsTurn?: boolean;
 };
 
+export type AgentConversationMessage = {
+  id: string;
+  entryId: string;
+  role: "user" | "assistant";
+  content: string;
+  replyTo?: string;
+  error?: string;
+  streaming?: boolean;
+  queueId?: string;
+  attachments?: { name: string; path: string; mimeType: string }[];
+  report?: { file: string; name: string };
+  agentMessage?: Omit<AgentPeerMessage, "id" | "content">;
+  mentions?: AgentMention[];
+  delivery?: AgentMessageDelivery;
+  automation?: AgentAutomationSource;
+  parts: ({ id: string; type: "text" | "thinking"; content: string; collapsed?: boolean } | { id: string; type: "tool"; tool: AgentToolCall })[];
+};
+
+export type AgentConversation = {
+  file: string;
+  name: string;
+  expertId?: string;
+  creationMode?: AgentCreationMode;
+  plan: AgentPlan;
+  goal: AgentGoal | null;
+  messages: AgentConversationMessage[];
+  stats: AgentStats;
+  contextUsage?: AgentContext;
+  providerId?: string;
+  modelId?: string;
+  thinkingLevel?: string;
+  parentFile?: string;
+  subAgents: AgentSubAgent[];
+  running: boolean;
+  scheduled?: boolean;
+  runId?: string;
+  queue: AgentQueue;
+};
+
+export type AgentErrorEvent = { type: "error"; message: string; status?: number; code?: string; reason?: string };
+
+export function agentErrorDetails(error: unknown): Pick<AgentErrorEvent, "status" | "code" | "reason"> {
+  const failure = error as { status?: unknown; code?: unknown } | null;
+  const status = typeof failure?.status === "number" && failure.status >= 400 && failure.status <= 599
+    ? failure.status : undefined;
+  const code = typeof failure?.code === "string" && /^[a-zA-Z0-9_]{1,64}$/.test(failure.code)
+    ? failure.code : undefined;
+  const reason = [
+    "INSUFFICIENT_PERSONAL_POINTS",
+    "INSUFFICIENT_ORG_POOL",
+    "ORG_QUOTA_EXCEEDED",
+  ].includes(code ?? "") ? code : undefined;
+  if (status === 402 || reason || code === "INSUFFICIENT_POINTS") {
+    return { status: 402, code: "INSUFFICIENT_POINTS", ...(reason ? { reason } : {}) };
+  }
+  return {
+    ...(status === undefined ? {} : { status }),
+    ...(code === undefined ? {} : { code }),
+  };
+}
+
 export type AgentEvent =
   | { type: "plan"; plan: AgentPlan }
   | { type: "goal"; goal: AgentGoal | null }
@@ -95,7 +157,7 @@ export type AgentEvent =
   | { type: "tool"; blockId: string; tool: AgentToolCall }
   | ({ type: "canvasCall"; callId: string } & CanvasToolCall)
   | ({ type: "question"; callId: string; toolCallId: string } & QuestionRequest)
-  | { type: "error"; message: string }
+  | AgentErrorEvent
   | { type: "session"; file: string; runId: string }
   | { type: "userMessage"; id: string; queueId?: string; content?: string; attachments?: { name: string; path: string; mimeType: string }[]; mentions?: AgentMention[]; delivery?: AgentMessageDelivery; automation?: AgentAutomationSource }
   | { type: "subAgent"; agent: AgentSubAgent }

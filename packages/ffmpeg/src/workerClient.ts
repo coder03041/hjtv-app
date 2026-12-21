@@ -5,7 +5,7 @@ import type { BrowserFfmpegRequest, FfmpegRemoteEvent } from "./browserTypes";
 
 type WorkerError = ReturnType<typeof serializeError>;
 type WorkerOperation = { type: "version"; path: string; name: string }
-  | { type: "execute"; cwd: string; paths: { ffmpeg: string; ffprobe: string }; request: BrowserFfmpegRequest };
+  | { type: "execute"; cwd: string; paths: { ffmpeg: string; ffprobe: string }; request: BrowserFfmpegRequest; tenantSandbox?: boolean };
 export type FfmpegWorkerRequest = { id: string } & (WorkerOperation | { type: "cancel"; reason: WorkerError });
 export type FfmpegWorkerResponse = { id: string } & (
   { type: "event"; event: FfmpegRemoteEvent } | { type: "done"; version?: string } | { type: "error"; error: WorkerError }
@@ -87,6 +87,7 @@ export async function executeFfmpegInWorker(
   request: BrowserFfmpegRequest,
   emit: (event: FfmpegRemoteEvent) => void,
   signal: AbortSignal,
+  tenantSandbox = false,
 ): Promise<void> {
-  await send({ type: "execute", cwd, paths, request }, emit, signal);
+  await send({ type: "execute", cwd, paths, request, tenantSandbox }, emit, signal);
 }

@@ -60,7 +60,7 @@
             <el-select
               :modelValue="row.model.type"
               size="small"
-              @update:modelValue="changeRowType(row, $event)">
+              @update:modelValue="changeRowType(row as DiscoveredRow, $event)">
               <el-option label="图像" value="image" />
               <el-option label="视频" value="video" />
               <el-option label="音频" value="audio" />

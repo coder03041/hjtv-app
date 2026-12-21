@@ -19,6 +19,8 @@ ENV NODE_ENV=production
 ENV TOONFLOW_DATA_DIR=/app/data
 
 USER bun
-EXPOSE 3000
+EXPOSE 3000 10888
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD bun -e 'const r = await fetch("http://127.0.0.1:" + (process.env.TOONFLOW_SERVER_PORT || 3000) + "/api/health"); process.exit(r.ok ? 0 : 1)'
 
 CMD ["bun", "build/server/index.js"]

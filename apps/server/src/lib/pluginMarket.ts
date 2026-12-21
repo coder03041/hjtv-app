@@ -75,6 +75,14 @@ function artifactAddress(link: string) {
       url.searchParams.delete(key);
     }
   }
+  if (url.hostname.endsWith(".myqcloud.com") || url.searchParams.has("q-signature")) {
+    for (const key of [
+      "q-sign-algorithm", "q-ak", "q-sign-time", "q-key-time", "q-header-list", "q-url-param-list",
+      "q-signature", "x-cos-security-token",
+    ]) {
+      url.searchParams.delete(key);
+    }
+  }
   url.searchParams.sort();
   return url.href;
 }

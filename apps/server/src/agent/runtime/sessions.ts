@@ -4,7 +4,7 @@ import { readFile, readdir, stat } from "@toonflow/file";
 import { calculateContextTokens, estimateTokens, getLastAssistantUsage, parseSessionEntries, SessionManager } from "@earendil-works/pi-coding-agent";
 import type { AgentSession, FileEntry, SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { UserMessage } from "@earendil-works/pi-ai";
-import type { AgentAutomationSource, AgentCommand, AgentEvent, AgentMention, AgentMessageDelivery, AgentPeerMessage, AgentQueue, AgentQueuedMessage, AgentSubAgent, AgentToolCall } from "@/agent/runtime/types";
+import type { AgentCommand, AgentConversation, AgentConversationMessage, AgentCreationMode, AgentEvent, AgentMessageDelivery, AgentPeerMessage, AgentQueue, AgentQueuedMessage, AgentSubAgent, AgentToolCall } from "@/agent/runtime/types";
 import { readAgentPlan, setAgentPlan } from "@/agent/runtime/plan";
 import { applyGoalCommand, readAgentGoal } from "@/agent/runtime/goal";
 import { agentMentionsSchema } from "@/agent/runtime/mentions";
@@ -14,6 +14,7 @@ import { lockWorkspaceFiles, resolveWorkspacePath, writeWorkspaceFile } from "@/
 import { getReadableFileMimeType } from "@/lib/documentFormats";
 import { thinkingLevels } from "@/lib/modelReasoning";
 import { translateMessage } from "@/lib/i18n";
+import { skillExpertIdPattern } from "@toonflow/multi-tenant-experts/config";
 
 export const agentAttachmentsSchema = z
   .array(
@@ -33,6 +34,26 @@ export const agentUserMessageSchema = z.object({
   delivery: z.object({ mode: z.enum(["steer", "followUp"]), taskMessageId: z.string().min(1) }).optional(),
   automation: z.strictObject({ taskId: z.uuid(), runId: z.uuid(), name: z.string().min(1).max(120) }).optional(),
 });
+
+const creationModeEntrySchema = z.strictObject({
+  creationMode: z.enum(["manual", "auto"]),
+});
+
+function readStoredCreationMode(history: SessionManager, fromId?: string | null): AgentCreationMode | undefined {
+  if (fromId === null) return undefined;
+  const entry = history.getBranch(fromId).findLast(item => item.type === "custom" && item.customType === "toonflowCreationMode");
+  const parsed = entry?.type === "custom" ? creationModeEntrySchema.safeParse(entry.data) : undefined;
+  return parsed?.success ? parsed.data.creationMode : undefined;
+}
+
+export function readPersistedCreationMode(history: SessionManager, fromId?: string | null): AgentCreationMode {
+  return readStoredCreationMode(history, fromId) ?? "manual";
+}
+
+export function persistCreationMode(history: SessionManager, creationMode: AgentCreationMode) {
+  if (readStoredCreationMode(history) === creationMode) return;
+  history.appendCustomEntry("toonflowCreationMode", { creationMode });
+}
 
 export function getAgentUserMessage(history: SessionManager, messageId: string) {
   const entry = history.getBranch().findLast(entry => entry.type === "custom"
@@ -64,17 +85,6 @@ export type ActiveAgentSession = {
   goalRound?: { id: string; revision: number; firstRound: number; handlingFollowUp?: boolean };
   forgetQueuedMessage?: (message: UserMessage) => void;
   abort(): Promise<void>;
-};
-type SessionMessage = {
-  id: string; entryId: string; role: "user" | "assistant"; content: string; replyTo?: string; error?: string;
-  streaming?: boolean;
-  queueId?: string;
-  attachments?: z.infer<typeof agentAttachmentsSchema>; report?: { file: string; name: string };
-  agentMessage?: Omit<AgentPeerMessage, "id" | "content">;
-  mentions?: AgentMention[];
-  delivery?: AgentMessageDelivery;
-  automation?: AgentAutomationSource;
-  parts: ({ id: string; type: "text" | "thinking"; content: string; collapsed?: boolean } | { id: string; type: "tool"; tool: AgentToolCall })[];
 };
 // ACT: 复用正在运行的 SDK 会话，文件锁仍由 run 持有；多进程部署时需共享会话所有权。
 const activeSessions = new Map<string, ActiveAgentSession>();
@@ -469,7 +479,7 @@ export async function listAgentSessions(cwd: string, directory: string) {
     })));
 }
 
-export async function getAgentSession(cwd: string, path: string) {
+export async function getAgentSession(cwd: string, path: string): Promise<AgentConversation> {
   const active = getActiveAgentSession(path);
   const entries = active
     ? [active.history.getHeader()!, ...active.history.getEntries()]
@@ -491,6 +501,9 @@ export async function getAgentSession(cwd: string, path: string) {
   }));
   const reasoning = branch.findLast(entry => entry.type === "custom" && entry.customType === "toonflowReasoning");
   const reasoningSelection = z.object({ thinkingLevel: z.enum(thinkingLevels).nullable() }).safeParse(reasoning?.type === "custom" ? reasoning.data : undefined);
+  const expert = branch.findLast(entry => entry.type === "custom" && entry.customType === "toonflowExpert");
+  const expertValue = expert?.type === "custom" ? (expert.data as { expertId?: unknown } | null)?.expertId : undefined;
+  const expertId = typeof expertValue === "string" && expertValue && skillExpertIdPattern.test(expertValue) ? expertValue : undefined;
   const attachmentMessages = new Map(
     branch.flatMap((entry) => {
       if (entry.type !== "custom" || !["toonflowAttachments", "toonflowUserMessage"].includes(entry.customType)) return [];
@@ -505,7 +518,7 @@ export async function getAgentSession(cwd: string, path: string) {
   );
   let replyTo: string | undefined;
   let delivery: AgentMessageDelivery | undefined;
-  const entriesMessages = branch.flatMap<SessionMessage>((entry) => {
+  const entriesMessages = branch.flatMap<AgentConversationMessage>((entry) => {
     if (entry.type === "custom_message" && entry.customType === "toonflowGoalRound") {
       replyTo = entry.id;
       delivery = undefined;
@@ -618,6 +631,8 @@ export async function getAgentSession(cwd: string, path: string) {
   if (activeReply) activeReply.streaming = true;
   const messages = groupedMessages.filter((message) => (message.role === "assistant" ? message.content.trim() : message.content)
     || message.parts.some(part => part.type === "tool" || part.content.trim()) || message.error || message.attachments?.length || message.mentions?.length);
+  const hasConversationMessages = branch.some(entry => entry.type === "message"
+    && (entry.message.role === "user" || entry.message.role === "assistant"));
   const firstUserMessage = messages.find((item) => item.role === "user");
   const context = history.buildSessionContext();
   const lastReply = history.getBranch().findLast((entry) => entry.type === "message" && entry.message.role === "assistant");
@@ -646,6 +661,8 @@ export async function getAgentSession(cwd: string, path: string) {
     providerId: model?.provider,
     modelId: model?.modelId,
     thinkingLevel: reasoningSelection.success ? reasoningSelection.data.thinkingLevel ?? undefined : context.thinkingLevel,
+    expertId,
+    creationMode: readStoredCreationMode(history) ?? (hasConversationMessages ? "manual" : undefined),
     parentFile: getParentSessionFile(history),
     subAgents: [...subAgents.values()],
     running: Boolean(active),

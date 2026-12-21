@@ -4,10 +4,10 @@ import { error } from "./responseFormat";
 import { t, translateMessage, validationOptions } from "./i18n";
 
 export function validateFields(
-  shape: Record<string, z.ZodType>,
+  shapeOrSchema: Record<string, z.ZodType> | z.ZodType,
   source: "body" | "query" | "params" = "body", // 默认校验 body
 ) {
-  const schema = z.object(shape);
+  const schema = shapeOrSchema instanceof z.ZodType ? shapeOrSchema : z.object(shapeOrSchema);
 
   return (req: Request, res: Response, next: NextFunction) => {
     const data = req[source];

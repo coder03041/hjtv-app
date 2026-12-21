@@ -28,6 +28,7 @@
           <footer v-if="registrationEnabled" class="accountSwitch">
             <el-button class="modeButton" link type="primary" :disabled="busy" @click="switchMode">{{ mode === "login" ? translate("注册账号") : translate("返回登录") }}</el-button>
           </footer>
+          <p class="loginHint">{{ translate("忘记密码请联系企业或平台管理员重置 · 使用即代表同意平台服务与隐私规范") }}</p>
         </section>
       </main>
     </div>
@@ -153,7 +154,7 @@ onBeforeUnmount(() => {
     .authHeader {
       display: flex;
       align-items: center;
-      padding: 28px clamp(24px, 4.4vw, 64px);
+      padding: 32px clamp(24px, 4.4vw, 64px);
 
       .brand {
         display: flex;
@@ -161,7 +162,7 @@ onBeforeUnmount(() => {
         gap: 10px;
 
         .brandLogo { width: 30px; height: 30px; object-fit: contain; .dark & { filter: brightness(1.35) contrast(1.05); } }
-        .brandName { font-size: 20px; font-weight: 600; line-height: 1.4; letter-spacing: -0.5px; }
+        .brandName { font-size: 20px; font-weight: 600; line-height: 1.4; letter-spacing: 0; }
       }
     }
 
@@ -175,13 +176,13 @@ onBeforeUnmount(() => {
 
       .authPanel {
         width: 100%;
-        max-width: 380px;
+        max-width: 390px;
         min-width: 0;
 
         .panelHeader {
-          margin-bottom: 32px;
+          margin-bottom: 28px;
 
-          h1 { margin: 0; font-size: 32px; font-weight: 650; line-height: 1.35; letter-spacing: -0.6px; overflow-wrap: anywhere; }
+          h1 { margin: 0; font-size: 32px; font-weight: 600; line-height: 1.35; letter-spacing: 0; overflow-wrap: anywhere; }
         }
 
         .authForm {
@@ -200,7 +201,7 @@ onBeforeUnmount(() => {
             :deep(.el-alert__title) { line-height: 1.5; overflow-wrap: anywhere; }
           }
 
-          .submitButton { width: 100%; min-height: 46px; margin-left: 0; font-weight: 600; }
+          .submitButton { width: 100%; height: 48px; min-height: 48px; margin-left: 0; font-weight: 600; }
         }
 
         .accountSwitch {
@@ -208,6 +209,15 @@ onBeforeUnmount(() => {
           text-align: center;
 
           .modeButton { min-height: 44px; margin-left: 0; padding: 10px 16px; white-space: normal; }
+        }
+
+        .loginHint {
+          margin: 16px 0 0;
+          color: var(--el-text-color-secondary);
+          font-size: 12px;
+          line-height: 1.7;
+          text-align: center;
+          overflow-wrap: anywhere;
         }
       }
     }

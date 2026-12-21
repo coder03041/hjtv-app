@@ -6,7 +6,7 @@ import type { UserSession } from "@toonflow/multi-tenant-user-web/types";
 import logoUrl from "@toonflow/assets/logoMark.png";
 import http from "@/lib/http";
 import { actualPlatform } from "@/lib/platform";
-import { currentUser, publicWeb, hostWeb } from "@/stores/multiTenant";
+import { creationPort, creationPublicUrl, currentUser, publicWeb, hostWeb } from "@/stores/multiTenant";
 
 export async function initializeMultiTenant(): Promise<{ session: UserSession; app: App<Element> | undefined }> {
   const hostWindow = window as Window & { toonflowHostReady?: Promise<void> };
@@ -15,6 +15,8 @@ export async function initializeMultiTenant(): Promise<{ session: UserSession; a
   currentUser.value = session.user;
   publicWeb.value = session.publicWeb;
   hostWeb.value = session.host;
+  creationPublicUrl.value = typeof session.creationPublicUrl === "string" ? session.creationPublicUrl : "";
+  creationPort.value = typeof session.creationPort === "number" && Number.isInteger(session.creationPort) && session.creationPort > 0 ? session.creationPort : undefined;
   let app: App<Element> | undefined;
 
   if (session.publicWeb && !session.user) {

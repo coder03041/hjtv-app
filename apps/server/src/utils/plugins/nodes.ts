@@ -73,11 +73,15 @@ export function parseNodeServerTool(source: string, name: string) {
   if (typeof embedded !== "string" || !embedded.trim() || Buffer.byteLength(embedded, "utf8") > 20 * 1024 * 1024) {
     throw Object.assign(new Error(t`节点配套服务源码无效或超过 20 MB`), { status: 400 });
   }
+  const localModels = parseNodeModels(source);
   const parsed = parseTool(embedded, name);
   try {
     if (!new Bun.Transpiler({ loader: "js" }).scan(embedded).exports.includes("default")) throw new Error("default");
   } catch { throw Object.assign(new Error(t`节点配套服务脚本语法无效或缺少默认导出`), { status: 400 }); }
-  return { source: embedded, metadata: parsed.metadata };
+  return {
+    source: embedded,
+    metadata: localModels.length ? { ...parsed.metadata, localModels } : parsed.metadata,
+  };
 }
 
 export async function listNodeServerTools() {

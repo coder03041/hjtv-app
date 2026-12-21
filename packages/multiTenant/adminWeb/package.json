@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./index.vue",
-    "./routes": "./routes.ts"
+    "./routes": "./routes.ts",
+    "./experts": "./pages/experts.vue"
   },
   "scripts": {
     "typecheck": "vue-tsc --noEmit"
@@ -13,6 +14,7 @@
   "dependencies": {
     "@toonflow/i18n": "workspace:*",
     "@toonflow/multi-tenant-billing": "workspace:*",
+    "@toonflow/multi-tenant-experts": "workspace:*",
     "@toonflow/multi-tenant-models": "workspace:*",
     "@toonflow/multi-tenant-source-mapping": "workspace:*",
     "@toonflow/provider-web": "workspace:*"

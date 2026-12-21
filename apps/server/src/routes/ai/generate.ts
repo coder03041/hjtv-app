@@ -63,6 +63,8 @@ const inputSchema = z.object({
 export default Router().post("/", validateFields(inputSchema.shape), async (req, res) => {
   const input = inputSchema.parse(req.body, validationOptions());
   const configured = await u.ai.getConfiguredModel(input.providerId, input.modelId);
+  const projectDirectory = input.directory ? await u.workspace.resolveWorkspace(req, input.directory) : undefined;
+  const projectName = projectDirectory ? u.workspace.workspaceProjectName(projectDirectory) : undefined;
   const controller = new AbortController();
   const identity = u.multiTenant.requestIdentity(req);
   let chargeId: string | undefined;
@@ -91,8 +93,7 @@ export default Router().post("/", validateFields(inputSchema.shape), async (req,
     chargeId = reservedId;
     controller.signal.throwIfAborted();
     if (configured.route) deadline = setTimeout(() => controller.abort(new Error("模型请求失败，请稍后重试")), 5 * 60 * 1000);
-    const directory = input.references?.some(item => item.dataType !== "STRING")
-      ? await u.workspace.resolveWorkspace(req, input.directory ?? "") : undefined;
+    const directory = input.references?.some(item => item.dataType !== "STRING") ? projectDirectory : undefined;
     const references = await u.ai.readAiReferences(directory, input.references ?? [], controller.signal, configured.provider);
     controller.signal.throwIfAborted();
     res.set({ "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no" });
@@ -121,7 +122,12 @@ export default Router().post("/", validateFields(inputSchema.shape), async (req,
     controller.signal.throwIfAborted();
     const result = configured.execution ? await u.multiTenant.modelGateway.run({
       execution: configured.execution,
-      context: { actor: identity ?? null, requestId: input.requestId ?? crypto.randomUUID(), payload: input },
+      context: {
+        actor: identity ?? null,
+        requestId: input.requestId ?? crypto.randomUUID(),
+        payload: input,
+        ...(projectName ? { projectName } : {}),
+      },
       execute, failure,
     }) : { ...await execute(), billing: undefined };
     billing = result.billing;

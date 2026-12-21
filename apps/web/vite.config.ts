@@ -8,7 +8,10 @@ import desktopConfig from "../../electrobun.config.ts";
 import postcssConfig from "../../postcss.config.ts";
 import { i18nPlugin } from "@toonflow/i18n/vite";
 
-const serverOrigin = `http://127.0.0.1:${process.env.TOONFLOW_SERVER_PORT || 3000}`;
+const devTarget = process.env.TOONFLOW_DEV_TARGET === "creation" ? "creation" : "control";
+const defaultServerPort = devTarget === "creation" ? 10888 : (process.env.TOONFLOW_SERVER_PORT || 3000);
+const serverOrigin = `http://127.0.0.1:${process.env.TOONFLOW_PROXY_PORT || defaultServerPort}`;
+const devPort = Number(process.env.TOONFLOW_WEB_PORT || (devTarget === "creation" ? 5174 : 5173));
 
 export default defineConfig(({ command }) => ({
   css: { postcss: postcssConfig },
@@ -16,6 +19,7 @@ export default defineConfig(({ command }) => ({
     "import.meta.env.appVersion": JSON.stringify(desktopConfig.app.version),
   },
   server: {
+    port: Number.isInteger(devPort) && devPort > 0 ? devPort : undefined,
     proxy: {
       "/mcp": { target: serverOrigin, changeOrigin: false },
       "/a2a": { target: serverOrigin, changeOrigin: false },

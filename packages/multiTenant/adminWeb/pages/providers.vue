@@ -27,10 +27,16 @@
         <el-table-column :label="translate('供应商')" minWidth="220"><template #default="{ row }"><div class="providerIdentity"><strong>{{ row.label }}</strong><span>{{ row.id }}</span></div></template></el-table-column>
         <el-table-column :label="translate('配置来源')" minWidth="150"><template #default="{ row }"><el-tag type="info" effect="plain">{{ row.source ? translate("TypeScript 供应商") : translate("手动连接") }}</el-tag></template></el-table-column>
         <el-table-column :label="translate('上游模型')" minWidth="250"><template #default="{ row }"><div class="modelsSummary"><span class="modelCount">{{ row.models.length }}</span><span class="modelNames">{{ modelNames(row as ManagedModelProvider) }}</span></div></template></el-table-column>
-        <el-table-column :label="translate('操作')" width="100" align="right"><template #default="{ row }"><el-button link type="primary" :disabled="busy" @click="openProvider(row as ManagedModelProvider)">{{ translate("编辑") }}</el-button></template></el-table-column>
+        <el-table-column :label="translate('操作')" minWidth="100" align="right">
+          <template #default="{ row }">
+            <div class="rowActions">
+              <el-button link type="primary" size="small" :disabled="busy" @click="openProvider(row as ManagedModelProvider)">{{ translate("编辑") }}</el-button>
+            </div>
+          </template>
+        </el-table-column>
       </el-table>
     </section>
-    <providerEditor v-model="editorVisible" :kind="editorKind" :initial="editingProvider" :saving="saving" :error="editorError" :inspect="inspectProvider" :listPresets="listPresets" :getPresetSource="getPresetSource" @save="saveProvider" @reload="reload" />
+    <providerEditor v-model="editorVisible" :kind="editorKind" :initial="editingProvider" :saving="saving" :error="editorError" :inspect="inspectProvider" :discoverModels="discoverProviderModels" :listPresets="listPresets" :getPresetSource="getPresetSource" @save="saveProvider" @reload="reload" />
   </article>
 </template>
 
@@ -39,7 +45,7 @@ import { computed, h, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { translate } from "@toonflow/i18n/vue";
 import { ElAlert, ElButton, ElForm, ElFormItem, ElInput, ElMessage, ElMessageBox, ElTabPane, ElTabs, ElTable, ElTableColumn, ElTag, vLoading } from "element-plus";
 import providerEditor from "@toonflow/provider-web/providerEditor";
-import type { ProviderConfiguration, ProviderDescription, ProviderInspection, ProviderKind, ProviderPreset } from "@toonflow/provider-web/providerTypes";
+import type { ProviderConfiguration, ProviderDescription, ProviderDiscoveredModel, ProviderInspection, ProviderKind, ProviderModelDiscovery, ProviderPreset } from "@toonflow/provider-web/providerTypes";
 import type { ManagedModelProvider, ProviderConfigurationSnapshot } from "@toonflow/multi-tenant-models/config";
 import type { AdminRequest } from "../types";
 import "element-plus/es/components/alert/style/css";
@@ -129,6 +135,13 @@ async function inspectProvider(input: ProviderInspection, signal: AbortSignal) {
   catch (cause) { throw new Error(errorMessage(cause, translate("解析供应商失败")), { cause }); }
 }
 
+async function discoverProviderModels(input: ProviderModelDiscovery, signal: AbortSignal) {
+  try {
+    const result = await props.request<{ models: ProviderDiscoveredModel[] }>({ method: "POST", url: "/api/multiTenant/providers/discoverModels", data: input, signal });
+    return result.models ?? [];
+  } catch (cause) { throw new Error(errorMessage(cause, translate("获取模型列表失败")), { cause }); }
+}
+
 async function listPresets(kind: ProviderKind, signal: AbortSignal) {
   try {
     return await props.request<ProviderPreset[]>({ method: "GET", url: "/api/multiTenant/providers/builtin/list", params: { kind: kind === "text" ? "language" : kind }, signal });
@@ -188,12 +201,86 @@ onBeforeUnmount(() => { closeReloadPrompt?.(); controller.abort(); cloudToken.va
 
 <style lang="scss" scoped>
 .providersPage {
+  display: grid;
+  gap: 24px;
   min-width: 0;
-  .pageHeading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 28px; h1 { margin: 0; font-size: 24px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; } p { margin: 10px 0 0; color: var(--el-text-color-regular); overflow-wrap: anywhere; } .headingActions { display: flex; gap: 12px; flex-shrink: 0; .el-button { margin: 0; min-height: 40px; } } }
-  .requestError { margin-bottom: 20px; }
-  .providerTabs { margin-bottom: 20px; :deep(.el-tabs__item) { min-height: 44px; } }
-  .providerList { min-width: 0; .providerIdentity { display: flex; flex-direction: column; gap: 3px; strong { font-size: 14px; font-weight: 600; } span { font-size: 12px; color: var(--el-text-color-secondary); overflow-wrap: anywhere; } } .modelsSummary { display: flex; align-items: baseline; gap: 12px; .modelCount { flex-shrink: 0; font-variant-numeric: tabular-nums; color: var(--el-text-color-primary); } .modelNames { color: var(--el-text-color-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } } :deep(.el-table__cell) { padding-block: 16px; } }
-  .cloudSection { max-width: 760px; padding-block: 12px 24px; .sectionHeading { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; h2 { margin: 0; font-size: 16px; font-weight: 600; } } > p { margin: 0; color: var(--el-text-color-regular); overflow-wrap: anywhere; } .cloudForm { display: flex; gap: 12px; align-items: flex-end; margin-top: 24px; .tokenField { flex: 1; min-width: 0; margin: 0; } .el-button { min-height: 44px; margin: 0; flex-shrink: 0; } :deep(.el-input__wrapper) { min-height: 42px; } :deep(.el-form-item__label) { height: auto; line-height: 1.5; padding-bottom: 8px; } } .credentialHint { margin-top: 12px; font-size: 13px; color: var(--el-text-color-secondary); } }
-  @media (max-width: 760px) { .pageHeading { flex-direction: column; align-items: stretch; .headingActions { flex-wrap: wrap; } } .cloudSection .cloudForm { align-items: stretch; flex-direction: column; .el-button { align-self: flex-start; } } }
+  width: 100%;
+  color: var(--el-text-color-primary);
+
+  :deep(.el-button + .el-button) { margin-left: 0; }
+
+  .pageHeading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px 24px;
+
+    h1 { margin: 0; font-size: 26px; font-weight: 600; line-height: 1.4; letter-spacing: 0; overflow-wrap: anywhere; }
+    p { max-width: 72ch; margin: 6px 0 0; color: var(--el-text-color-regular); line-height: 1.7; overflow-wrap: anywhere; }
+    .headingActions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      flex-shrink: 0;
+      .el-button { min-height: 36px; margin: 0; }
+      .el-button + .el-button { margin-left: 0; }
+    }
+  }
+  .requestError { align-items: flex-start; :deep(.el-alert__title) { line-height: 1.7; overflow-wrap: anywhere; } }
+  .providerTabs {
+    :deep(.el-tabs__item) { min-height: 40px; }
+  }
+  .providerList {
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--el-border-color-light);
+    border-radius: 16px;
+    background: var(--el-bg-color);
+
+    :deep(.el-table__cell) { padding: 13px 0; }
+    .providerIdentity { display: flex; flex-direction: column; gap: 4px; strong { font-size: 14px; font-weight: 600; } span { font-size: 12px; color: var(--el-text-color-secondary); overflow-wrap: anywhere; } }
+    .modelsSummary { display: flex; align-items: baseline; gap: 12px; .modelCount { flex-shrink: 0; font-variant-numeric: tabular-nums; color: var(--el-text-color-primary); } .modelNames { color: var(--el-text-color-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+    .rowActions {
+      display: inline-flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+      .el-button { min-height: 28px; margin: 0; padding: 4px 6px; font-size: 13px; }
+      .el-button + .el-button { margin-left: 0; }
+    }
+  }
+  .cloudSection {
+    max-width: 760px;
+    padding: 24px;
+    border: 1px solid var(--el-border-color-light);
+    border-radius: 16px;
+    background: var(--el-bg-color);
+    box-sizing: border-box;
+
+    .sectionHeading {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 12px;
+      h2 { margin: 0; font-size: 16px; font-weight: 600; }
+    }
+    > p { margin: 0; color: var(--el-text-color-regular); line-height: 1.7; overflow-wrap: anywhere; }
+    .cloudForm {
+      display: flex;
+      gap: 12px;
+      align-items: flex-end;
+      margin-top: 24px;
+      .tokenField { flex: 1; min-width: 0; margin: 0; }
+      .el-button { min-height: 36px; margin: 0; flex-shrink: 0; }
+      :deep(.el-input__wrapper) { min-height: 36px; }
+      :deep(.el-form-item__label) { height: auto; line-height: 1.5; padding-bottom: 8px; }
+    }
+    .credentialHint { margin-top: 12px; font-size: 13px; color: var(--el-text-color-secondary); }
+  }
+  @media (max-width: 760px) {
+    .pageHeading { flex-direction: column; align-items: stretch; .headingActions { width: 100%; } }
+    .cloudSection .cloudForm { align-items: stretch; flex-direction: column; .el-button { align-self: flex-start; } }
+  }
 }
 </style>

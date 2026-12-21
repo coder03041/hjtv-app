@@ -47,6 +47,7 @@ import { useVirtualizer } from "@tanstack/vue-virtual";
 import { IconAt, IconBox, IconCheck, IconChevronLeft, IconChevronRight, IconFileText, IconFolder, IconVector, IconVideo, IconMusic, IconPhoto, IconSearch, IconX } from "@tabler/icons-vue";
 import type { AgentMention } from "@toonflow/server/agent/types";
 import { mentionAssetType } from "@toonflow/server/agent/mentionSources";
+import { currentUser } from "@/stores/multiTenant";
 import { useMentionSources, type MentionAsset, type MentionNode, type MentionOutput } from "./mentionSources";
 import mentionThumbnail from "./mentionThumbnail.vue";
 
@@ -54,8 +55,13 @@ const props = defineProps<{ directory?: string; active: boolean; disabled: boole
 const emit = defineEmits<{ select: [mentions: AgentMention[]]; dismiss: []; open: [] }>();
 const sources = useMentionSources(() => props.directory);
 const listId = useId();
-const scopes = [{ id: "current", get name() { return translate("当前画布"); } }, { id: "other", get name() { return translate("其他画布"); } }, { id: "assets", get name() { return translate("全局素材"); } }] as const;
-type MentionScope = typeof scopes[number]["id"];
+type MentionScope = "current" | "other" | "assets";
+// 普通账号使用与账号物理隔离的个人素材库，超管与独立模式继续使用全局素材。
+const scopes = computed<Array<{ id: MentionScope; name: string }>>(() => [
+  { id: "current", get name() { return translate("当前画布"); } },
+  { id: "other", get name() { return translate("其他画布"); } },
+  { id: "assets", get name() { return currentUser.value?.role === "user" ? translate("个人素材库") : translate("全局素材"); } },
+]);
 type MentionRow = { id: string; name: string; kind: "canvas" | "node" | "output" | "file" | "directory"; available: boolean; description: string; dataType?: string; thumbnail?: { url: string; mimeType: string }; outputCount: number };
 const typeLabels: Record<string, string> = { STRING: "文本", INT: "整数", FLOAT: "数字", BOOLEAN: "布尔值", IMAGE: "图片", MASK: "遮罩", VIDEO: "视频", AUDIO: "音频", FILE: "文件" };
 const scope = ref<MentionScope>("current");
@@ -121,6 +127,11 @@ function closeMenu() {
   buttonVisible.value = false;
   emit("dismiss");
 }
+
+// 角色切换后若当前来源已不可用，回落首个合法来源。
+watch(() => scopes.value.map(item => item.id).join(","), () => {
+  if (!scopes.value.some(item => item.id === scope.value)) changeScope("current");
+}, { immediate: true });
 
 function changeScope(value: MentionScope) {
   if (scope.value === value) return;

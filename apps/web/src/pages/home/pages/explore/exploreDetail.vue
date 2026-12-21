@@ -30,16 +30,21 @@
             <div class="socialActions">
               <el-button text :icon="IconShare" :loading="sharing" @click="shareProject">分享</el-button>
             </div>
-            <el-button class="processButton" type="primary" :icon="IconTopologyStar3" :loading="processLoading" @click="showProcess">查看制作过程</el-button>
+            <el-button v-if="detail.hasProcess !== false" class="processButton" type="primary" :icon="IconTopologyStar3" :loading="processLoading" @click="showProcess">查看制作过程</el-button>
+            <el-button v-else-if="detail.hasDownload" class="processButton" type="primary" :icon="IconCopy" :loading="cloning" @click="cloneProject">克隆项目</el-button>
           </div>
         </div>
         <p v-if="actionError" class="actionError" role="alert">{{ actionError }}</p>
+        <template v-if="detail.hasProcess === false">
+          <span v-if="cloneStatus" role="status">{{ cloneStatus }}</span>
+          <p v-if="cloneError" class="actionError" role="alert">{{ cloneError }}</p>
+        </template>
       </div>
     </div>
   </el-dialog>
   <exploreProcess v-if="process" v-model="processVisible" :process="process" :title="detail?.title" :busy="cloning">
     <template #footer>
-      <div class="cloneActions">
+      <div v-if="detail?.hasDownload !== false" class="cloneActions">
         <span v-if="cloneStatus" role="status" aria-live="polite">{{ cloneStatus }}</span>
         <el-button type="primary" :icon="IconCopy" :loading="cloning" @click="cloneProject">克隆项目</el-button>
       </div>

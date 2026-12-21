@@ -4628,5 +4628,8 @@
   "Windows 更新": "Cập nhật Windows",
   "Windows 通知": "Thông báo Windows",
   "逐帧拉片": "Phân tích từng khung hình",
-  "从视频或视频生成节点可一键创建并自动连线，默认不在添加节点菜单显示，可在「节点菜单管理」中开启。默认本地提取关键帧、片段和原音轨，开启 AI 后可逐镜头分析并总结全片。": "Có thể tạo và tự động nối từ nút video hoặc nút tạo video chỉ bằng một lần nhấp. Theo mặc định không hiển thị trong menu thêm nút, có thể bật trong «Quản lý menu nút». Theo mặc định, khung chính, đoạn cắt và âm thanh gốc được trích xuất cục bộ. Khi bật AI, có thể phân tích từng cú máy và tóm tắt toàn bộ video."
+  "从视频或视频生成节点可一键创建并自动连线，默认不在添加节点菜单显示，可在「节点菜单管理」中开启。默认本地提取关键帧、片段和原音轨，开启 AI 后可逐镜头分析并总结全片。": "Có thể tạo và tự động nối từ nút video hoặc nút tạo video chỉ bằng một lần nhấp. Theo mặc định không hiển thị trong menu thêm nút, có thể bật trong «Quản lý menu nút». Theo mặc định, khung chính, đoạn cắt và âm thanh gốc được trích xuất cục bộ. Khi bật AI, có thể phân tích từng cú máy và tóm tắt toàn bộ video.",
+  "仅未添加": "Chỉ chưa thêm",
+  "全选当前筛选": "Chọn tất cả mục đã lọc",
+  "清空选择": "Xóa lựa chọn"
 }

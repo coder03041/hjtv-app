@@ -41,6 +41,7 @@
         </div>
       </div>
     </section>
+    <expertBar v-if="expertBarVisible" v-model="activeExpertId" v-model:creationMode="activeCreationMode" :experts="experts" :disabled="expertSwitchDisabled" />
     <planReview v-if="reviewQuestion && directory" :key="reviewQuestion.callId" :question="reviewQuestion" :directory="directory" @answered="answeredReview = $event" />
     <messageInput
       v-show="!reviewQuestion"
@@ -73,7 +74,7 @@
 
 <script setup lang="ts">
 import { locale, translate } from "@toonflow/i18n/vue";
-import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import axios from "axios";
 import { IconCornerDownRight, IconListDetails, IconLoader2, IconPencil, IconTrash } from "@tabler/icons-vue";
 import { ElMessage } from "element-plus";
@@ -83,9 +84,11 @@ import useWorkspaceFiles from "@/lib/workspaceFiles";
 import http from "@/lib/http";
 import { onAgentStopped, stopAgent } from "@/lib/agentControl";
 import { writeClipboardText } from "@/lib/clipboard";
+import { useCreationMode, type CreationMode } from "@/lib/creationMode";
 import { showNotification } from "@/lib/notification";
 import anonymousData from "@/lib/anonymousData";
 import { modelChoices, refreshModelChoices } from "@/stores/settings";
+import { currentUser, publicWeb } from "@/stores/multiTenant";
 import { useWorkspaceStore } from "@/stores/workspace";
 import type { AgentAttachment, AgentAutomationEntry, AgentConversation, AgentMessage } from "./types";
 import type { AgentAutomation, AgentCommand, AgentEvent, AgentGoal, AgentPlan, AgentQueue, AgentQueuedMessage } from "@toonflow/server/agent/types";
@@ -97,6 +100,8 @@ import messageInput from "./conversation/messageInput.vue";
 import goalBar from "./conversation/goalBar.vue";
 import automationBar from "./conversation/automationBar.vue";
 import planReview from "./conversation/planReview.vue";
+import expertBar from "./conversation/expertBar.vue";
+import type { PublicSkillExpert } from "@toonflow/multi-tenant-experts/config";
 
 const props = defineProps<{ active: boolean; initialSession: AgentConversation | null; initialModel?: string; sessionFile?: string; automations: AgentAutomation[]; cancellingAutomation: boolean; disabled: boolean; branchingId?: string }>();
 const emit = defineEmits<{ session: [file: string]; sent: [prompt: string]; event: [event: AgentEvent]; branch: [message: AgentMessage]; automations: [entry: AgentAutomationEntry]; automationsChanged: []; cancelAutomation: [task: AgentAutomation] }>();
@@ -114,6 +119,55 @@ const reviewQuestion = computed(() => {
     if (part?.type === "tool" && part.tool.question?.callId !== answeredReview.value) return part.tool.question;
   }
 });
+// 专家选择以会话已持久化状态为基准，仅在用户改动后随下一条消息同步。
+const activeExpertId = ref(props.initialSession?.expertId ?? "");
+const persistedExpertId = ref(props.initialSession?.expertId ?? "");
+// 创作模式与专家选择一致：以会话持久化状态为基准，改动后随下一条消息同步；老会话缺省按人工干预处理。
+const { creationMode: globalCreationMode } = useCreationMode();
+const pendingCreationMode = props.initialSession?.parentFile ? undefined : workspaceStore.pendingAgentMessage?.creationMode;
+const initialCreationMode: CreationMode = pendingCreationMode
+  ?? props.initialSession?.creationMode
+  ?? (!props.initialSession || !props.initialSession.messages?.length ? globalCreationMode.value : "manual");
+const activeCreationMode = ref<CreationMode>(initialCreationMode);
+const persistedCreationMode = ref<CreationMode>(initialCreationMode);
+const creationModeDirty = computed(() => activeCreationMode.value !== persistedCreationMode.value);
+const experts = ref<PublicSkillExpert[]>([]);
+const expertRefreshGap = 10_000;
+let loadingExperts = false;
+let lastExpertsLoadedAt = 0;
+const expertsController = new AbortController();
+const expertDirty = computed(() => activeExpertId.value !== persistedExpertId.value);
+// ACT: 专家栏同时承载创作模式切换，没有专家可用时仍保留入口。
+const expertBarVisible = computed(() => !props.initialSession?.parentFile && !reviewQuestion.value);
+const expertSwitchDisabled = computed(() => !props.active || props.disabled || busy.value || submitting.value || remoteRunning.value
+  || stopping.value || projectStops.value > 0 || compacting.value);
+async function loadExperts() {
+  if (loadingExperts || expertsController.signal.aborted) return;
+  loadingExperts = true;
+  try {
+    const result = await http<{ items: PublicSkillExpert[] }>({ method: "GET", url: "/api/experts/list", signal: expertsController.signal });
+    if (expertsController.signal.aborted) return;
+    lastExpertsLoadedAt = Date.now();
+    experts.value = result.items;
+  } catch (error) {
+    if (!expertsController.signal.aborted) console.warn("加载技能专家失败", error);
+  } finally { loadingExperts = false; }
+}
+// ACT: 切回窗口时静默同步后台专家配置，10 秒内不重复请求。
+function refreshExpertsSilently() {
+  if (document.visibilityState !== "visible" || Date.now() - lastExpertsLoadedAt < expertRefreshGap) return;
+  void loadExperts();
+}
+function syncSessionExpert(expertId: string | undefined) {
+  if (expertDirty.value) return;
+  activeExpertId.value = expertId ?? "";
+  persistedExpertId.value = expertId ?? "";
+}
+function syncSessionCreationMode(creationMode: CreationMode | undefined) {
+  if (creationModeDirty.value) return;
+  activeCreationMode.value = creationMode ?? "manual";
+  persistedCreationMode.value = creationMode ?? "manual";
+}
 const stream = createConversationStream(messages);
 const remoteRunning = ref(props.initialSession?.running ?? false);
 const stats = ref(props.initialSession?.stats);
@@ -231,11 +285,32 @@ function receiveEvent(event: AgentEvent) {
   }
   applyEvent(event);
   if (event.type === "done" || event.type === "error") {
+    if (event.type === "error") notifyPointsState(event as { message?: string; status?: number; code?: string });
+    broadcastBalanceUpdated();
     // 历史快照尚未接入实时归并器时，也要结束其中保留的生成状态。
     for (const message of messages.value) {
       if (message.role === "assistant" && message.streaming) createReplyStream(message).finish();
     }
   }
+}
+
+// ACT: 仅凭服务端明确给出的 402 或 INSUFFICIENT_POINTS 触发兑换弹窗，不根据报错文本猜测，避免误判上游模型商错误。
+function notifyPointsState(error: { message?: string; status?: number; code?: string }) {
+  if (!publicWeb.value || currentUser.value?.role !== "user") return;
+  if (error.status !== 402 && error.code !== "INSUFFICIENT_POINTS") return;
+  window.dispatchEvent(new CustomEvent("toonflow:insufficient-points", {
+    detail: { message: error.message || translate("积分余额不足，请充值后继续") },
+  }));
+}
+
+function pointsErrorState(error: unknown) {
+  const detail = error as { status?: number; code?: string } | null;
+  return { status: detail?.status, code: detail?.code };
+}
+
+function broadcastBalanceUpdated() {
+  if (!publicWeb.value || currentUser.value?.role !== "user") return;
+  window.dispatchEvent(new CustomEvent("toonflow:balance-updated"));
 }
 
 function canRefreshAutomation() {
@@ -275,6 +350,8 @@ function refreshAutomation(session: AgentConversation) {
   runId = undefined;
   scheduledRunId = undefined;
   clearQueue();
+  syncSessionExpert(session.expertId);
+  syncSessionCreationMode(session.creationMode);
   return true;
 }
 
@@ -347,6 +424,7 @@ async function compactContext(tokenToClear?: string, instructions = "") {
     await input.value?.clearCommandText(tokenToClear);
     if (props.active) ElMessage.success("上下文已压缩");
   } catch (error) {
+    if (!request.signal.aborted) notifyPointsState({ message: error instanceof Error ? error.message : undefined, ...pointsErrorState(error) });
     if (props.active && !request.signal.aborted && !stopping.value && !projectStops.value) ElMessage.error(error instanceof Error ? error.message : "请求失败");
   } finally {
     if (runId === requestRunId) {
@@ -436,7 +514,8 @@ async function sendQueuedMessage(streamingBehavior: "steer" | "followUp") {
       method: "POST",
       headers: { "Accept-Language": locale.value, "Content-Type": "application/json", "x-toonflow-workspace": "1" },
       body: JSON.stringify({ prompt, directory, sessionFile, runId: requestRunId, expectedRunId,
-        providerId: currentModel.providerId, modelId: currentModel.modelId, thinkingLevel: reasoningEffort.value || undefined, streamingBehavior }),
+        providerId: currentModel.providerId, modelId: currentModel.modelId, thinkingLevel: reasoningEffort.value || undefined, streamingBehavior,
+        creationMode: props.initialSession?.parentFile ? undefined : activeCreationMode.value }),
       signal: requestController.signal,
     });
     // 队列快照由原回复流发送；这个短请求只确认接收，不能结束或覆盖正在生成的回复。
@@ -482,6 +561,7 @@ async function sendQueuedMessage(streamingBehavior: "steer" | "followUp") {
         }
       }
       if (!requestController.signal.aborted) {
+        notifyPointsState({ message, ...pointsErrorState(error) });
         if (refreshed) ElMessage.warning(message);
         else ElMessage.error(message);
       }
@@ -698,6 +778,14 @@ async function sendMessage(source?: AgentMessage, command?: { prompt: string; go
   const model = selectedModelChoice.value;
   if (!directory) return ElMessage.warning("请先打开项目");
   if (!model) return ElMessage.warning("请先选择模型");
+  // ACT: 仅携带与会话不同步的专家选择；空字符串表示显式退出专家模式。重发历史消息时显式同步当前选择，避免沿用旧会话绑定。
+  const requestExpertId = expertDirty.value || resendFrom ? activeExpertId.value : undefined;
+  // ACT: 非子会话每次发送都显式携带创作模式，服务端 persistCreationMode 自带去重；不再依赖前端缓存省略字段，避免模式漂移导致误扣算力。
+  const requestCreationMode = props.initialSession?.parentFile ? undefined : activeCreationMode.value;
+  const confirmSelections = () => {
+    if (requestExpertId !== undefined) persistedExpertId.value = requestExpertId;
+    if (requestCreationMode !== undefined) persistedCreationMode.value = requestCreationMode;
+  };
 
   const requestController = new AbortController();
   const requestRunId = crypto.randomUUID();
@@ -746,7 +834,7 @@ async function sendMessage(source?: AgentMessage, command?: { prompt: string; go
     const response = await fetch("/api/agent", {
       method: "POST",
       headers: { "Accept-Language": locale.value, "Content-Type": "application/json", "x-toonflow-workspace": "1" },
-      body: JSON.stringify({ prompt, mentions, attachments: attachments.map(({ name, path, mimeType }) => ({ name, path, mimeType })), directory, runId: requestRunId, providerId: currentModel.providerId, modelId: currentModel.modelId, thinkingLevel: reasoningEffort.value || undefined, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, sessionFile: props.sessionFile, resendFrom, goalStart: command?.goalStart, canvas: canvasContext ? { id: canvasContext.id, tools: canvasContext.tools } : undefined }),
+      body: JSON.stringify({ prompt, mentions, attachments: attachments.map(({ name, path, mimeType }) => ({ name, path, mimeType })), directory, runId: requestRunId, providerId: currentModel.providerId, modelId: currentModel.modelId, thinkingLevel: reasoningEffort.value || undefined, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, sessionFile: props.sessionFile, resendFrom, expertId: requestExpertId, creationMode: requestCreationMode, goalStart: command?.goalStart, canvas: canvasContext ? { id: canvasContext.id, tools: canvasContext.tools } : undefined }),
       signal: requestController.signal,
     });
     connected = response.ok;
@@ -761,6 +849,7 @@ async function sendMessage(source?: AgentMessage, command?: { prompt: string; go
           if (message === userMessage) {
             if (!accepted) { reply.replyTo = event.id; reply.delivery = event.delivery; }
             accepted = true;
+            confirmSelections();
           }
         }
         continue;
@@ -809,7 +898,10 @@ async function sendMessage(source?: AgentMessage, command?: { prompt: string; go
             canvasError = error instanceof Error ? error : new Error("画布操作结果回传失败");
             requestController.abort(canvasError);
           })
-          .finally(() => canvasCalls.delete(callId));
+          .finally(() => {
+            canvasCalls.delete(callId);
+            broadcastBalanceUpdated();
+          });
         canvasCalls.set(callId, { controller: callController, runIds: canvasRunIds, promise });
         continue;
       }
@@ -818,6 +910,7 @@ async function sendMessage(source?: AgentMessage, command?: { prompt: string; go
           runId = event.runId;
           remoteRunning.value = true;
           forwarded = true;
+          confirmSelections();
           if (event.message) {
             const existing = messages.value.find(message => message.role === "user" && message.queueId === event.message.id);
             if (existing && existing !== userMessage) messages.value = messages.value.filter(message => message !== userMessage);
@@ -854,6 +947,7 @@ async function sendMessage(source?: AgentMessage, command?: { prompt: string; go
               await instance.restoreEditingDraft();
             }
             accepted = true;
+            confirmSelections();
             ownsStream = true;
           }
           applyEvent(event);
@@ -895,6 +989,7 @@ async function sendMessage(source?: AgentMessage, command?: { prompt: string; go
     finishStats(cancelled ? "cancelled" : "failed");
     const responseMessage = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
     const message = cancelled || stoppedRunIds.has(requestRunId) ? translate("已停止生成") : responseMessage || (error instanceof Error ? error.message : translate("发送失败，请重试"));
+    if (!cancelled) notifyPointsState({ message, ...pointsErrorState(error) });
     if ((source && !accepted) || !ownsStream) { userMessage.error = message; ElMessage.error(message); }
     else if (isSuperseded()) {
       reply.error = message;
@@ -923,6 +1018,7 @@ async function sendMessage(source?: AgentMessage, command?: { prompt: string; go
     busy.value = false;
     controller = undefined;
     connected = false;
+    broadcastBalanceUpdated();
   }
 }
 
@@ -932,11 +1028,26 @@ watch(() => !props.initialSession?.parentFile && props.active && !locked.value &
   if (!message || !instance || message.directory !== directory) return;
   const filled = await instance.fillPrompt(message.prompt, message.attachments ?? []);
   if (!filled || input.value !== instance || !props.active || workspaceStore.pendingAgentMessage !== message) return;
+  if (message.expertId) activeExpertId.value = message.expertId;
+  if (message.creationMode) activeCreationMode.value = message.creationMode;
   workspaceStore.pendingAgentMessage = null;
   void submitMessage();
 }, { flush: "post" });
 
-onBeforeUnmount(abortRequest);
+onMounted(() => {
+  if (props.initialSession?.parentFile) return;
+  void loadExperts();
+  window.addEventListener("toonflow:experts-updated", loadExperts);
+  window.addEventListener("focus", refreshExpertsSilently);
+  document.addEventListener("visibilitychange", refreshExpertsSilently);
+});
+onBeforeUnmount(() => {
+  expertsController.abort();
+  window.removeEventListener("toonflow:experts-updated", loadExperts);
+  window.removeEventListener("focus", refreshExpertsSilently);
+  document.removeEventListener("visibilitychange", refreshExpertsSilently);
+  abortRequest();
+});
 </script>
 
 <style lang="scss">

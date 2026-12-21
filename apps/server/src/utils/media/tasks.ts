@@ -13,6 +13,7 @@ import { generateMedia, isMediaNotSubmitted, type MediaGenerationCheckpoint } fr
 import { lockWorkspaceFiles, resolveWorkspacePath } from "@/utils/workspace/files";
 import { modelGateway } from "@/utils/multiTenant/gateway";
 import { readPriceReference } from "@/utils/media/priceReference";
+import { workspaceProjectName } from "@/utils/workspace";
 
 const maxRecordSize = 16 * 1024 * 1024;
 const maxBlobSize = 140 * 1024 * 1024;
@@ -345,11 +346,12 @@ async function prepareCharge(task: MediaTask, recoverExisting = false) {
   const { record } = task;
   if (!record.ownerUserId || record.chargeId) return false;
   if (!record.modelRouteCipher || !record.request || !record.mediaType) invalid("媒体任务扣费记录无效", 409);
+  const projectName = workspaceProjectName(record.cwd);
   try {
     record.chargeId = await modelGateway.reserveSnapshot(record.mediaType, record.request.providerId, record.request.modelId,
       record.modelRouteCipher, record.request, {
         actor: { id: record.ownerUserId, role: "user" }, requestId: record.taskId,
-        payload: record.request, scope: record.cwd, recoverExisting,
+        payload: record.request, scope: record.cwd, ...(projectName ? { projectName } : {}), recoverExisting,
       });
   } catch (cause) {
     if ((cause as { status?: number } | null)?.status === 402) {

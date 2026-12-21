@@ -7,6 +7,9 @@
       </div>
       <el-button :disabled="busy" :loading="loading" @click="reload">{{ translate("重新加载") }}</el-button>
     </header>
+    <nav class="relatedLinks" :aria-label="translate('模型服务配置')">
+      <router-link :to="{ name: 'multiTenantPointsConfig' }">{{ translate("积分规则") }}</router-link>
+    </nav>
     <el-alert v-if="requestError" class="requestError" :title="requestError" type="error" :closable="false" showIcon />
     <div v-loading="loading" class="priceList" :aria-busy="loading">
       <el-table :data="routes" rowKey="id" :emptyText="requestError ? translate('读取模型价格失败') : translate('暂无模型路由')">
@@ -15,12 +18,18 @@
         </el-table-column>
         <el-table-column :label="translate('类型')" width="80"><template #default="{ row }">{{ typeLabel(row.type) }}</template></el-table-column>
         <el-table-column :label="translate('用户售价')" minWidth="230">
-          <template #default="{ row }"><p v-for="line in priceLines(row.salePrice)" :key="line" class="priceLine">{{ line }}</p></template>
+          <template #default="{ row }"><p v-for="line in priceLines(row.salePrice, pointsMeta)" :key="line.primary" class="priceLine">{{ line.primary }}<span v-if="line.reference" class="priceReference">（{{ line.reference }}）</span></p></template>
         </el-table-column>
         <el-table-column :label="translate('上游成本')" minWidth="230">
-          <template #default="{ row }"><template v-if="row.costPrice"><p v-for="line in priceLines(row.costPrice)" :key="line" class="priceLine">{{ line }}</p></template><span v-else>{{ translate("未配置") }}</span></template>
+          <template #default="{ row }"><template v-if="row.costPrice"><p v-for="line in priceLines(row.costPrice, pointsMeta)" :key="line.primary" class="priceLine">{{ line.primary }}<span v-if="line.reference" class="priceReference">（{{ line.reference }}）</span></p></template><span v-else>{{ translate("未配置") }}</span></template>
         </el-table-column>
-        <el-table-column :label="translate('操作')" width="100" align="right"><template #default="{ row }"><el-button link type="primary" :disabled="busy || !loaded" @click="openPrice(row as ModelRoute)">{{ translate("编辑价格") }}</el-button></template></el-table-column>
+        <el-table-column :label="translate('操作')" minWidth="110" align="right">
+          <template #default="{ row }">
+            <div class="rowActions">
+              <el-button link type="primary" size="small" :disabled="busy || !loaded" @click="openPrice(row as ModelRoute)">{{ translate("编辑价格") }}</el-button>
+            </div>
+          </template>
+        </el-table-column>
       </el-table>
     </div>
 
@@ -29,13 +38,16 @@
       <div v-if="editingRoute" class="priceDialogBody">
         <div class="modelIdentity"><strong>{{ getPublicModelId(editingRoute) }}</strong><span>{{ editingRoute.label !== getPublicModelId(editingRoute) ? `${editingRoute.label} · ` : "" }}{{ typeLabel(editingRoute.type) }}</span></div>
         <el-form id="modelPriceForm" labelPosition="top" :disabled="busy" @submit.prevent="savePrice">
-          <priceEditor v-model:salePrice="salePrice" v-model:costPrice="costPrice" :type="editingRoute.type" :disabled="busy" />
+          <priceEditor v-model:salePrice="salePrice" v-model:costPrice="costPrice" :type="editingRoute.type" :pointsMeta="pointsMeta" :disabled="busy" />
         </el-form>
       </div>
       <template #footer>
         <div class="dialogActions">
           <el-button :disabled="busy" @click="reload">{{ translate("重新加载") }}</el-button>
-          <div><el-button :disabled="busy" @click="formVisible = false">{{ translate("取消") }}</el-button><el-button type="primary" nativeType="submit" form="modelPriceForm" :loading="formSaving" :disabled="busy">{{ translate("保存") }}</el-button></div>
+          <div class="dialogActionGroup">
+            <el-button :disabled="busy" @click="formVisible = false">{{ translate("取消") }}</el-button>
+            <el-button type="primary" nativeType="submit" form="modelPriceForm" :loading="formSaving" :disabled="busy">{{ translate("保存") }}</el-button>
+          </div>
         </div>
       </template>
     </el-dialog>
@@ -43,11 +55,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, h, onBeforeUnmount, onMounted, ref, toRaw } from "vue";
+import { computed, h, onBeforeUnmount, onMounted, ref, shallowRef, toRaw } from "vue";
+import { RouterLink } from "vue-router";
 import { translate } from "@toonflow/i18n/vue";
 import { getPublicModelId, modelRouteSchema, modelRoutesSchema, type ModelPrice, type ModelRoute, type ModelRoutingSnapshot } from "@toonflow/multi-tenant-models/config";
 import { ElAlert, ElButton, ElDialog, ElForm, ElMessage, ElMessageBox, ElTable, ElTableColumn, vLoading } from "element-plus";
 import type { AdminRequest } from "../types";
+import { type PointsConfigSnapshot, type PublicPointsMeta } from "../points";
+import { priceLines, type PriceDraft } from "./components/priceDisplay";
 import priceEditor from "./components/priceEditor.vue";
 import "element-plus/es/components/alert/style/css";
 import "element-plus/es/components/button/style/css";
@@ -71,22 +86,15 @@ const formVisible = ref(false);
 const formSaving = ref(false);
 const confirmingReload = ref(false);
 const editingRoute = ref<ModelRoute>();
-const salePrice = ref<ModelPrice>({ mode: "perRequest", currency: "CNY", amount: "" });
+const salePrice = ref<PriceDraft>({ mode: "perRequest", currency: "POINTS", amount: "" });
 const costPrice = ref<ModelPrice | null>(null);
+const pointsMeta = shallowRef<PublicPointsMeta | null>(null);
 const controller = new AbortController();
 const busy = computed(() => loading.value || formSaving.value || confirmingReload.value || props.saving);
 let closeReloadPrompt: (() => void) | undefined;
 
 function typeLabel(type: ModelRoute["type"]) { return translate({ text: "文本", image: "图片", video: "视频", audio: "音频" }[type]); }
-function modeLabel(mode: ModelPrice["mode"]) { return mode === "perMillionTokens" ? translate("每百万 Token") : mode === "perSecond" ? translate("每秒") : translate("每次请求"); }
-function priceLines(price: ModelPrice) {
-  return price.mode === "perMillionTokens" ? [
-    `${price.currency} · ${modeLabel(price.mode)}`,
-    `${translate("输入")} ${price.input} / ${translate("输出")} ${price.output}`,
-    `${translate("缓存读取")} ${price.cacheRead} / ${translate("缓存写入")} ${price.cacheWrite}`,
-  ] : [`${price.currency} ${price.amount} / ${modeLabel(price.mode)}`];
-}
-function trimPrice(price: ModelPrice): ModelPrice {
+function trimPrice(price: PriceDraft): PriceDraft {
   return price.mode === "perMillionTokens" ? { ...price, input: price.input.trim(), output: price.output.trim(), cacheRead: price.cacheRead.trim(), cacheWrite: price.cacheWrite.trim() }
     : { ...price, amount: price.amount.trim() };
 }
@@ -105,11 +113,17 @@ function showError(cause: unknown, fallback: string, inForm = false) {
 async function load() {
   loading.value = true;
   requestError.value = "";
-  try {
-    const result = await props.request<ModelRoutingSnapshot>({ method: "GET", url: "/api/multiTenant/models/get", signal: controller.signal });
-    if (!controller.signal.aborted) applySnapshot(result);
-  } catch (cause) { showError(cause, translate("读取模型价格失败")); }
-  finally { loading.value = false; }
+  const [snapshot, points] = await Promise.allSettled([
+    props.request<ModelRoutingSnapshot>({ method: "GET", url: "/api/multiTenant/models/get", signal: controller.signal }),
+    props.request<PointsConfigSnapshot>({ method: "GET", url: "/api/multiTenant/billing/pointsConfig/get", signal: controller.signal }),
+  ]);
+  if (controller.signal.aborted) return;
+  if (snapshot.status === "fulfilled") {
+    try { applySnapshot(snapshot.value); } catch (cause) { showError(cause, translate("读取模型价格失败")); }
+  } else showError(snapshot.reason, translate("读取模型价格失败"));
+  // ACT: 积分规则读取失败不阻塞价格配置，列表按原币种展示。
+  pointsMeta.value = points.status === "fulfilled" ? points.value.config : null;
+  loading.value = false;
 }
 async function reload() {
   if (busy.value) return;
@@ -159,49 +173,90 @@ onBeforeUnmount(() => { controller.abort(); closeReloadPrompt?.(); });
 
 <style lang="scss" scoped>
 .pricesPage {
+  display: grid;
+  gap: 24px;
   min-width: 0;
   width: 100%;
   color: var(--el-text-color-primary);
+
+  :deep(.el-button + .el-button) { margin-left: 0; }
 
   .pageHeading {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
     align-items: flex-start;
-    gap: 20px;
-    margin-bottom: 28px;
+    gap: 16px 24px;
 
-    h1 { margin: 0; font-size: 26px; font-weight: 600; line-height: 1.4; letter-spacing: -0.02em; }
-    p { max-width: 72ch; margin: 8px 0 0; color: var(--el-text-color-regular); line-height: 1.7; }
-    .el-button { min-height: 44px; margin: 0; }
+    h1 { margin: 0; font-size: 26px; font-weight: 600; line-height: 1.4; letter-spacing: 0; }
+    p { max-width: 72ch; margin: 6px 0 0; color: var(--el-text-color-regular); line-height: 1.7; }
+    .el-button { min-height: 36px; margin: 0; }
   }
-  .requestError { margin-bottom: 20px; }
+  .requestError { align-items: flex-start; :deep(.el-alert__title) { line-height: 1.7; overflow-wrap: anywhere; } }
+  .relatedLinks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+    a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 36px;
+      color: var(--el-color-primary);
+      text-underline-offset: 4px;
+      &:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 3px; }
+    }
+  }
   .priceList {
     min-width: 0;
     width: 100%;
     overflow: hidden;
+    border: 1px solid var(--el-border-color-light);
+    border-radius: 16px;
+    background: var(--el-bg-color);
 
+    :deep(.el-table__cell) { padding: 13px 0; }
     .modelId, .modelName { display: block; overflow-wrap: anywhere; }
     .modelName { margin-top: 3px; color: var(--el-text-color-regular); }
     .priceLine { margin: 0; font-variant-numeric: tabular-nums; line-height: 1.7; overflow-wrap: anywhere; }
-    .el-button { min-height: 44px; }
+    .priceReference { color: var(--el-text-color-secondary); font-size: 12px; }
+    .rowActions {
+      display: inline-flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+      .el-button { min-height: 28px; margin: 0; padding: 4px 6px; font-size: 13px; }
+      .el-button + .el-button { margin-left: 0; }
+    }
   }
   @media (max-width: 600px) { .pageHeading h1 { font-size: 24px; } }
 }
 .priceDialogBody {
+  display: grid;
+  gap: 18px;
   max-height: min(65vh, 720px);
   overflow-y: auto;
   padding: 2px 4px 2px 0;
 
-  .modelIdentity { display: flex; flex-direction: column; gap: 3px; margin-bottom: 28px; overflow-wrap: anywhere; span { color: var(--el-text-color-regular); } }
+  .modelIdentity { display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; span { color: var(--el-text-color-regular); } }
 }
-.priceFormError { margin-bottom: 20px; }
+.priceFormError { margin-bottom: 18px; }
 .dialogActions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
 
-  .el-button { min-height: 44px; }
+  .el-button { min-height: 36px; margin: 0; }
+  .el-button + .el-button { margin-left: 0; }
+  .dialogActionGroup {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
+    .el-button + .el-button { margin-left: 0; }
+  }
 }
 </style>

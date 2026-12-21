@@ -13,6 +13,7 @@
     <nav class="relatedLinks" :aria-label="translate('模型服务配置')">
       <router-link :to="{ name: 'multiTenantProviders' }">{{ translate("管理供应商") }}</router-link>
       <router-link :to="{ name: 'multiTenantPrices' }">{{ translate("配置售价与成本") }}</router-link>
+      <router-link :to="{ name: 'multiTenantPointsConfig' }">{{ translate("积分规则") }}</router-link>
     </nav>
     <el-alert v-if="requestError" class="requestError" :title="requestError" type="error" :closable="false" showIcon />
     <el-alert v-if="availableError" class="requestError" :title="availableError" type="warning" :closable="false" showIcon />
@@ -25,11 +26,16 @@
           <template #default="{ row }"><div class="upstreamIdentity"><strong class="modelId">{{ row.upstreamModelId }}</strong><span class="secondaryText">{{ providerLabel(row as ModelRoute) }} · {{ targetLabel(row.target) }}</span></div></template>
         </el-table-column>
         <el-table-column :label="translate('类型')" width="80"><template #default="{ row }">{{ typeLabel(row.type) }}</template></el-table-column>
+        <el-table-column :label="translate('用户售价')" minWidth="200">
+          <template #default="{ row }"><p v-for="line in priceLines(row.salePrice, pointsMeta)" :key="line.primary" class="priceLine">{{ line.primary }}<span v-if="line.reference" class="priceReference">（{{ line.reference }}）</span></p></template>
+        </el-table-column>
         <el-table-column :label="translate('状态')" width="90"><template #default="{ row }"><el-tag :type="row.enabled ? 'success' : 'info'" size="small">{{ row.enabled ? translate("已启用") : translate("已禁用") }}</el-tag></template></el-table-column>
-        <el-table-column :label="translate('操作')" width="145" align="right" fixed="right">
+        <el-table-column :label="translate('操作')" minWidth="145" align="right" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" :disabled="busy" @click="openRoute(row as ModelRoute)">{{ translate("编辑") }}</el-button>
-            <el-button link :type="row.enabled ? 'danger' : 'primary'" :disabled="busy" :loading="stateTargetId === row.id" @click="changeState(row as ModelRoute)">{{ row.enabled ? translate("禁用") : translate("启用") }}</el-button>
+            <div class="rowActions">
+              <el-button link type="primary" size="small" :disabled="busy" @click="openRoute(row as ModelRoute)">{{ translate("编辑") }}</el-button>
+              <el-button link size="small" :type="row.enabled ? 'danger' : 'primary'" :disabled="busy" :loading="stateTargetId === row.id" @click="changeState(row as ModelRoute)">{{ row.enabled ? translate("禁用") : translate("启用") }}</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -80,25 +86,35 @@
           </section>
           <section v-if="!editingId" class="formSection" :aria-label="translate('初始价格')">
             <h3>{{ translate("初始价格") }}</h3>
-            <priceEditor v-model:salePrice="salePrice" v-model:costPrice="costPrice" :type="form.type" :disabled="formSaving || confirmingReload" />
+            <priceEditor v-model:salePrice="salePrice" v-model:costPrice="costPrice" :type="form.type" :pointsMeta="pointsMeta" :disabled="formSaving || confirmingReload" />
           </section>
           <p v-else class="priceHint">{{ translate("修改转发目标不影响售价与成本。") }}</p>
         </el-form>
       </div>
-      <template #footer><div class="dialogActions"><el-button :disabled="formSaving || confirmingReload" @click="reload">{{ translate("重新加载") }}</el-button><div><el-button :disabled="formSaving || confirmingReload" @click="formVisible = false">{{ translate("取消") }}</el-button><el-button type="primary" nativeType="submit" form="modelRouteForm" :loading="formSaving" :disabled="formSaving || confirmingReload">{{ translate("保存") }}</el-button></div></div></template>
+      <template #footer>
+        <div class="dialogActions">
+          <el-button :disabled="formSaving || confirmingReload" @click="reload">{{ translate("重新加载") }}</el-button>
+          <div class="dialogActionGroup">
+            <el-button :disabled="formSaving || confirmingReload" @click="formVisible = false">{{ translate("取消") }}</el-button>
+            <el-button type="primary" nativeType="submit" form="modelRouteForm" :loading="formSaving" :disabled="formSaving || confirmingReload">{{ translate("保存") }}</el-button>
+          </div>
+        </div>
+      </template>
     </el-dialog>
   </article>
 </template>
 
 <script setup lang="ts">
-import { computed, h, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, h, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { RouterLink } from "vue-router";
 import { translate } from "@toonflow/i18n/vue";
 import { getPublicModelId, modelRouteSchema, modelRoutesSchema, type ModelPrice, type ModelRoute, type ModelRoutingSnapshot } from "@toonflow/multi-tenant-models/config";
 import { IconArrowRight } from "@tabler/icons-vue";
 import { ElAlert, ElButton, ElDialog, ElForm, ElFormItem, ElInput, ElMessage, ElMessageBox, ElOption, ElSelect, ElSwitch, ElTable, ElTableColumn, ElTag, vLoading } from "element-plus";
 import priceEditor from "./components/priceEditor.vue";
+import { priceLines, type PriceDraft } from "./components/priceDisplay";
 import type { AdminRequest } from "../types";
+import type { PointsConfigSnapshot, PublicPointsMeta } from "../points";
 import "element-plus/es/components/alert/style/css";
 import "element-plus/es/components/button/style/css";
 import "element-plus/es/components/dialog/style/css";
@@ -131,8 +147,9 @@ const confirmingReload = ref(false);
 const editingId = ref("");
 const formId = ref("");
 const form = ref({ publicId: "", label: "", type: "text" as ModelRoute["type"], target: "backend" as ModelRoute["target"], providerId: "", upstreamModelId: "", enabled: true });
-const salePrice = ref<ModelPrice>(blankPrice("text"));
+const salePrice = ref<PriceDraft>(blankPrice("text"));
 const costPrice = ref<ModelPrice | null>(null);
+const pointsMeta = shallowRef<PublicPointsMeta | null>(null);
 const requestError = ref("");
 const availableError = ref("");
 const formError = ref("");
@@ -144,8 +161,13 @@ const providerChoices = computed(() => [...new Map(scopedModels.value.map(item =
 const upstreamChoices = computed(() => scopedModels.value.filter(item => item.providerId === form.value.providerId));
 const selectedUpstream = computed(() => upstreamChoices.value.find(item => item.modelId === form.value.upstreamModelId));
 
-function blankPrice(type: ModelRoute["type"]): ModelPrice {
-  return type === "text" ? { mode: "perMillionTokens", currency: "CNY", input: "", output: "", cacheRead: "", cacheWrite: "" } : { mode: "perRequest", currency: "CNY", amount: "" };
+function blankPrice(type: ModelRoute["type"]): PriceDraft {
+  return type === "text" ? { mode: "perMillionTokens", currency: "POINTS", input: "", output: "", cacheRead: "", cacheWrite: "" } : { mode: "perRequest", currency: "POINTS", amount: "" };
+}
+function normalizePrice(price: PriceDraft): PriceDraft {
+  return price.mode === "perMillionTokens"
+    ? { ...price, input: price.input.trim() || "0", output: price.output.trim() || "0", cacheRead: price.cacheRead.trim() || "0", cacheWrite: price.cacheWrite.trim() || "0" }
+    : { ...price, amount: price.amount.trim() || "0" };
 }
 function typeLabel(type: ModelRoute["type"]) { return translate({ text: "文本", image: "图片", video: "视频", audio: "音频" }[type]); }
 function targetLabel(target: ModelRoute["target"]) { return translate(target === "backend" ? "第三方模型" : "hjtv 云端"); }
@@ -160,9 +182,10 @@ function showError(cause: unknown, fallback: string, inForm = false) {
 async function load() {
   loading.value = true;
   requestError.value = availableError.value = "";
-  const [snapshot, available] = await Promise.allSettled([
+  const [snapshot, available, points] = await Promise.allSettled([
     props.request<ModelRoutingSnapshot>({ method: "GET", url: "/api/multiTenant/models/get", signal: controller.signal }),
     props.request<AvailableModel[]>({ method: "GET", url: "/api/multiTenant/models/available", signal: controller.signal }),
+    props.request<PointsConfigSnapshot>({ method: "GET", url: "/api/multiTenant/billing/pointsConfig/get", signal: controller.signal }),
   ]);
   if (controller.signal.aborted) return;
   if (snapshot.status === "fulfilled") {
@@ -174,6 +197,8 @@ async function load() {
     if (available.reason?.status === 401) emit("sessionExpired");
     availableError.value = available.reason instanceof Error ? available.reason.message : translate("读取可用模型失败");
   }
+  // ACT: 积分规则读取失败不阻塞模型路由，价格仍按原币种展示。
+  pointsMeta.value = points.status === "fulfilled" ? points.value.config : null;
   loading.value = false;
 }
 async function reload() {
@@ -211,7 +236,7 @@ async function saveRoute() {
   const keepsEnabledBinding = previous?.enabled && previous.type === form.value.type && previous.target === form.value.target
     && previous.providerId === form.value.providerId && previous.upstreamModelId === form.value.upstreamModelId;
   if (form.value.enabled && !keepsEnabledBinding && !selectedUpstream.value) { formError.value = translate("所选模型已不可用，请重新选择。"); return; }
-  const parsed = modelRouteSchema.safeParse({ id: formId.value, ...form.value, publicId: form.value.publicId.trim(), label: form.value.label.trim(), salePrice: salePrice.value, costPrice: costPrice.value });
+  const parsed = modelRouteSchema.safeParse({ id: formId.value, ...form.value, publicId: form.value.publicId.trim(), label: form.value.label.trim(), salePrice: normalizePrice(salePrice.value), costPrice: costPrice.value ? normalizePrice(costPrice.value) : null });
   if (!parsed.success) { formError.value = translate("请检查创作端模型 ID、显示名称、转发目标和价格格式，价格最多支持 6 位小数。"); return; }
   const next = editingId.value ? routes.value.map(route => route.id === editingId.value ? parsed.data : route) : [...routes.value, parsed.data];
   const checked = modelRoutesSchema.safeParse(next);
@@ -244,46 +269,102 @@ onBeforeUnmount(() => { controller.abort(); closeReloadPrompt?.(); });
 
 <style lang="scss" scoped>
 .modelsPage {
+  display: grid;
+  gap: 24px;
   width: 100%;
   min-width: 0;
   color: var(--el-text-color-primary);
+
+  :deep(.el-button + .el-button) { margin-left: 0; }
+
   .pageHeading {
-    display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 16px;
-    h1 { margin: 0; font-size: 26px; font-weight: 600; line-height: 1.4; letter-spacing: -0.02em; }
-    p { max-width: 72ch; margin: 8px 0 0; color: var(--el-text-color-regular); font-size: 14px; line-height: 1.7; }
-    .headingActions { display: flex; flex-wrap: wrap; gap: 12px; .el-button { min-height: 44px; margin: 0; } }
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px 24px;
+
+    h1 { margin: 0; font-size: 26px; font-weight: 600; line-height: 1.4; letter-spacing: 0; }
+    p { max-width: 72ch; margin: 6px 0 0; color: var(--el-text-color-regular); font-size: 14px; line-height: 1.7; }
+    .headingActions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      .el-button { min-height: 36px; margin: 0; }
+      .el-button + .el-button { margin-left: 0; }
+    }
   }
-  .relatedLinks { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-bottom: 16px; a { display: inline-flex; align-items: center; min-height: 44px; color: var(--el-color-primary); text-underline-offset: 4px; &:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 3px; } } }
-  .requestError { margin-bottom: 20px; align-items: flex-start; :deep(.el-alert__title) { line-height: 1.7; overflow-wrap: anywhere; } }
+  .relatedLinks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+    a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 36px;
+      color: var(--el-color-primary);
+      text-underline-offset: 4px;
+      &:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 3px; }
+    }
+  }
+  .requestError { align-items: flex-start; :deep(.el-alert__title) { line-height: 1.7; overflow-wrap: anywhere; } }
   .routesList {
-    min-width: 0; width: 100%; overflow: hidden;
+    min-width: 0;
+    width: 100%;
+    overflow: hidden;
+    border: 1px solid var(--el-border-color-light);
+    border-radius: 16px;
+    background: var(--el-bg-color);
+    :deep(.el-table__cell) { padding: 13px 0; }
     .modelIdentity, .upstreamIdentity { display: flex; flex-direction: column; gap: 4px; min-width: 0; .modelId { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; } .secondaryText { color: var(--el-text-color-regular); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; } }
     .upstreamIdentity .modelId { font-weight: 500; }
+    .priceLine { margin: 0; font-variant-numeric: tabular-nums; line-height: 1.6; overflow-wrap: anywhere; }
+    .priceReference { color: var(--el-text-color-secondary); font-size: 12px; }
+    .rowActions {
+      display: inline-flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+      .el-button { min-height: 28px; margin: 0; padding: 4px 6px; font-size: 13px; }
+      .el-button + .el-button { margin-left: 0; }
+    }
   }
   @media (max-width: 600px) { .pageHeading h1 { font-size: 24px; } }
 }
 .routeDialogBody {
-  max-height: min(640px, calc(100dvh - 210px)); overflow-y: auto; padding: 2px 4px 2px 0;
+  display: grid;
+  gap: 18px;
+  max-height: min(640px, calc(100dvh - 210px));
+  overflow-y: auto;
+  padding: 2px 4px 2px 0;
+
   .forwardingSummary {
-    display: grid; grid-template-columns: minmax(0, 1fr) 16px auto 16px minmax(0, 1fr); align-items: center; gap: 12px; margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--el-border-color-lighter);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 16px auto 16px minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--el-border-color-lighter);
+
     .flowEndpoint { display: flex; flex-direction: column; gap: 3px; min-width: 0; span { color: var(--el-text-color-regular); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; } strong { font-size: 15px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; } }
     > svg { color: var(--el-text-color-secondary); &:dir(rtl) { transform: rotate(180deg); } }
     .platformNode { max-width: 120px; padding: 4px 8px; border-radius: var(--el-border-radius-base); background: var(--el-fill-color-light); color: var(--el-text-color-regular); font-size: 12px; line-height: 1.5; text-align: center; overflow-wrap: anywhere; }
   }
   .routeForm {
-    .formSection { min-width: 0; margin: 8px 0 0; padding-top: 8px; h3 { margin: 0 0 16px; font-size: 15px; line-height: 1.5; font-weight: 600; } }
+    .formSection { min-width: 0; padding-top: 18px; border-top: 1px solid var(--el-border-color-lighter); h3 { margin: 0 0 16px; font-size: 15px; line-height: 1.5; font-weight: 600; } }
     .formGrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 24px; .upstreamField { grid-column: 1 / -1; } }
-    .el-form-item { margin-bottom: 16px; }
+    .el-form-item { margin-bottom: 18px; }
     .el-select { width: 100%; }
-    :deep(.el-input__wrapper), :deep(.el-select__wrapper) { min-height: 44px; }
+    :deep(.el-input__wrapper), :deep(.el-select__wrapper) { min-height: 40px; }
     :deep(.el-form-item__label) { height: auto; padding-bottom: 6px; line-height: 1.5; }
     .routeMeta {
-      display: flex; align-items: flex-end; gap: 12px 24px; margin-bottom: 16px;
-      .modelKind { display: flex; align-items: center; gap: 10px; min-height: 44px; span { color: var(--el-text-color-regular); font-size: 13px; } }
+      display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 24px; margin-bottom: 18px;
+      .modelKind { display: flex; align-items: center; gap: 10px; min-height: 40px; span { color: var(--el-text-color-regular); font-size: 13px; } }
       .kindField { flex: 1; max-width: calc(50% - 12px); min-width: 0; margin-bottom: 0; }
-      .routeState { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 10px; min-height: 44px; margin-inline-start: auto; label { display: flex; align-items: center; min-height: 44px; color: var(--el-text-color-regular); font-size: 13px; cursor: pointer; } :deep(.el-switch) { min-height: 44px; } }
+      .routeState { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 10px; min-height: 40px; margin-inline-start: auto; label { display: flex; align-items: center; min-height: 40px; color: var(--el-text-color-regular); font-size: 13px; cursor: pointer; } :deep(.el-switch) { min-height: 40px; } }
     }
-    .formNotice { margin-bottom: 16px; }
+    .formNotice { margin-bottom: 0; }
     .priceHint { margin: 2px 0 0; color: var(--el-text-color-regular); font-size: 13px; line-height: 1.6; }
   }
   @media (max-width: 600px) {
@@ -291,6 +372,23 @@ onBeforeUnmount(() => { controller.abort(); closeReloadPrompt?.(); });
     .routeForm { .formGrid { grid-template-columns: minmax(0, 1fr); } .routeMeta { gap: 12px; .kindField { max-width: none; } } }
   }
 }
-.routeFormError { margin-bottom: 20px; }
-.dialogActions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; .el-button { min-height: 44px; } }
+.routeFormError { margin-bottom: 18px; }
+.dialogActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+
+  .el-button { min-height: 36px; margin: 0; }
+  .el-button + .el-button { margin-left: 0; }
+  .dialogActionGroup {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
+    .el-button + .el-button { margin-left: 0; }
+  }
+}
 </style>

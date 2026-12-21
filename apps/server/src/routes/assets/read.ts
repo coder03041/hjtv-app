@@ -9,6 +9,7 @@ import { validateFields } from "@/lib/middleware";
 const router = Router();
 
 export default router.get("/", validateFields({ path: z.string().min(1).max(4096), download: z.literal("true").optional() }, "query"), async (req, res, next) => {
+  u.mcpControl.assertAppRequest(req, { allowSameOrigin: true });
   const root = await u.assets.getAssetsDirectory();
   const { directory, path } = await u.workspaceFile.resolveWorkspacePath(root, req.query.path as string);
   u.workspaceFile.protectWorkspaceRoot(directory, path);

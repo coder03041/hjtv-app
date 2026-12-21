@@ -15,14 +15,49 @@ type Runtime = { started: boolean; server?: Server; sockets: Set<Socket>; queue:
 const runtimes = new WeakMap<Application, Runtime>();
 const userRoutes = new Set(["register", "login", "session", "logout", "host"].map(name => `/api/multitenant/user/${name}`));
 const controlRoutes = new Set(["status", "setup", "login", "logout", "state", "enabled", "registration", "hostsession"].map(name => `/api/multitenant/${name}`));
-const userReadRoutes = new Set(["/api/ai/models", "/api/ai/media/models", "/api/multitenant/user/balance", "/api/nodes/get", "/api/nodes/files", "/api/ext/list", "/api/ext/read", "/api/tools/get"]);
+const userReadRoutes = new Set([
+  "/api/ai/models", "/api/ai/media/models", "/api/multitenant/user/balance", "/api/multitenant/user/ledger",
+  "/api/multitenant/org/overview", "/api/multitenant/org/members", "/api/multitenant/org/ledger", "/api/multitenant/org/export",
+  "/api/nodes/get", "/api/nodes/files", "/api/ext/list", "/api/ext/read", "/api/tools/get", "/api/experts/list",
+  "/api/tools/renderers", "/api/tools/client", "/api/assets/list", "/api/assets/read",
+  "/api/settings/personalization/get", "/api/ffmpeg/status", "/api/viralremake/catalog",
+]);
 const modelWriteRoutes = new Set(["/api/ai/generate", "/api/ai/media/price", "/api/ai/media/generate", "/api/ai/media/tasks/status", "/api/ai/media/tasks/cancel"]);
+const viralRemakeWriteRoutes = new Set(["/api/viralremake/analyze"]);
+const userMediaPreviewRoutes = new Set(["/api/media/preview"]);
+const userAssetWriteRoutes = new Set(["/api/assets/mkdir", "/api/assets/rename"]);
+const userAssetSaveRoutes = new Set(["/api/assets/save"]);
+const userAssetDeleteRoutes = new Set(["/api/assets/remove"]);
+const userPersonalizationWriteRoutes = new Set(["/api/settings/personalization/save"]);
+const userFfmpegWriteRoutes = new Set(["/api/ffmpeg/execute"]);
+const userSingleAgentWriteRoutes = new Set([
+  "/api/singleagent/create", "/api/singleagent/run", "/api/singleagent/control",
+  "/api/singleagent/answer", "/api/singleagent/toolresult",
+]);
+const userAgentReadRoutes = new Set(["/api/agent/get", "/api/agent/list", "/api/agent/skills", "/api/agent/mentionsource"]);
+const userAgentCreateRoutes = new Set([
+  "/api/agent", "/api/agent/create", "/api/agent/stop", "/api/agent/branch", "/api/agent/answer",
+  "/api/agent/canvasresult", "/api/agent/command", "/api/agent/queue/steer",
+]);
+const userAgentDeleteRoutes = new Set(["/api/agent/message", "/api/agent/queue"]);
+const userAgentPatchRoutes = new Set(["/api/agent/rename"]);
+const userRedemptionRoutes = new Set(["/api/multitenant/user/redeemcode"]);
+const userOrganizationWriteRoutes = new Set([
+  "/api/multitenant/user/changepassword",
+  "/api/multitenant/user/leaveorganization",
+  "/api/multitenant/org/members/create",
+  "/api/multitenant/org/members/save",
+  "/api/multitenant/org/members/remove",
+  "/api/multitenant/org/members/resetpassword",
+  "/api/multitenant/org/redeemcode",
+]);
+const userPrivateMarketRoutes = new Set(["/api/pluginmarket/private/list"]);
 const communityReads = new Set(["getAdvertisements", "getExploreProjects", "getExploreProject", "getExploreProcess", "getExploreDownload", "getSponsorList"]
   .map(name => `/api/channel/community/${name.toLowerCase()}`));
 const platformPrefixes = ["/api/providers", "/api/plugins", "/api/localmodels", "/api/mcp/servers", "/api/channel/account", "/api/channel/model", "/api/channel/provider", "/api/channel/subaccounts", "/api/channel/user", "/api/channel/wallet", "/api/channel/plugin"];
 const platformControlRoutes = new Set(["nodes", "tools", "ext", "agents"].flatMap(kind =>
   ["install", "save", "setenabled", "uninstall", "connect"].map(action => `/api/${kind}/${action}`))
-  .concat(["/api/agents/a2a/get", "/api/agents/a2a/save"]));
+  .concat(["/api/agents/a2a/get", "/api/agents/a2a/save", "/api/experts/get", "/api/experts/save"]));
 
 function accessPath(req: Request) {
   const raw = req.path;
@@ -149,9 +184,14 @@ export async function multiTenantAccess(req: Request, res: Response, next: NextF
   if (!isEnabled()) return next();
   const path = accessPath(req);
   if (path === null) return next();
+  if (req.method === "GET" && path === "/api/health") return next();
   const publicWeb = res.locals.multiTenantWeb === true;
-  const managementRoute = controlRoutes.has(path)
-    || ["/api/multitenant/users", "/api/multitenant/sourcemapping", "/api/multitenant/models", "/api/multitenant/providers", "/api/multitenant/billing"].some(prefix => path === prefix || path.startsWith(`${prefix}/`));
+  const managementRoute = controlRoutes.has(path) || ["/api/multitenant/experts"].some(prefix => path === prefix || path.startsWith(`${prefix}/`))
+    || [
+      "/api/multitenant/users", "/api/multitenant/sourcemapping", "/api/multitenant/models", "/api/multitenant/providers",
+      "/api/multitenant/billing", "/api/multitenant/redemptioncodes", "/api/multitenant/analytics", "/api/multitenant/audit",
+      "/api/multitenant/organizations", "/api/multitenant/skills", "/api/multitenant/pluginmarket",
+    ].some(prefix => path === prefix || path.startsWith(`${prefix}/`));
   const desktopRoute = path === "/api/desktop" || path.startsWith("/api/desktop/");
   if (userRoutes.has(path) && (publicWeb || path === "/api/multitenant/user/session")) return next();
   if (!publicWeb && (managementRoute || path === "/api/desktop/ready")) return next();
@@ -167,11 +207,30 @@ export async function multiTenantAccess(req: Request, res: Response, next: NextF
   res.locals.multiTenantUser = user;
   if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) getAppOrigin(req);
   if (user.role === "admin") return runWithIdentity(user, next);
+  if (path === "/api/pluginmarket/private/install") {
+    throw Object.assign(new Error("普通账号不能安装宿主机插件"), { status: 403 });
+  }
   const fileRoute = path.startsWith("/api/workspaces/") && path !== "/api/workspaces/files/reveal";
   const settingsRoute = path === "/api/settings/get" && req.method === "GET" || path === "/api/settings/save" && req.method === "PUT";
   const pluginServiceRoute = req.method === "POST" && ["/api/pluginserver/connect", "/api/pluginserver/message"].includes(path)
     || req.method === "GET" && path === "/api/pluginserver/events";
   if (fileRoute || settingsRoute || pluginServiceRoute || req.method === "GET" && userReadRoutes.has(path)
-    || req.method === "POST" && modelWriteRoutes.has(path) || communityReads.has(path) && ["GET", "POST"].includes(req.method)) return runWithIdentity(user, next);
+    || req.method === "GET" && userAgentReadRoutes.has(path)
+    || req.method === "POST" && userAgentCreateRoutes.has(path)
+    || req.method === "DELETE" && userAgentDeleteRoutes.has(path)
+    || req.method === "PATCH" && userAgentPatchRoutes.has(path)
+    || req.method === "POST" && userRedemptionRoutes.has(path)
+    || req.method === "POST" && userOrganizationWriteRoutes.has(path)
+    || req.method === "POST" && modelWriteRoutes.has(path)
+    || req.method === "POST" && viralRemakeWriteRoutes.has(path)
+    || req.method === "POST" && userMediaPreviewRoutes.has(path)
+    || req.method === "POST" && userPrivateMarketRoutes.has(path)
+    || req.method === "POST" && userAssetWriteRoutes.has(path)
+    || req.method === "PUT" && userAssetSaveRoutes.has(path)
+    || req.method === "DELETE" && userAssetDeleteRoutes.has(path)
+    || req.method === "PUT" && userPersonalizationWriteRoutes.has(path)
+    || req.method === "POST" && userFfmpegWriteRoutes.has(path)
+    || req.method === "POST" && userSingleAgentWriteRoutes.has(path)
+    || communityReads.has(path) && ["GET", "POST"].includes(req.method)) return runWithIdentity(user, next);
   throw Object.assign(new Error("当前账号尚未开放此功能"), { status: 403 });
 }

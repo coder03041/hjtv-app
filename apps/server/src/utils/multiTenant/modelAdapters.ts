@@ -40,9 +40,10 @@ const secretField = /^keys?$|^host(?:name)?$|^port$|^protocol$|^proxy$|^model(?:
 
 function fail(message: string, status = 400): never { throw Object.assign(new Error(message), { status }); }
 
-export function formatModelPrice(price: ModelPrice) {
-  if (price.mode === "perMillionTokens") return `${translateMessage("输入")} ${price.input} / ${translateMessage("输出")} ${price.output} ${price.currency}/1M Token`;
-  return `${price.amount} ${price.currency}/${translateMessage(price.mode === "perRequest" ? "次" : "秒")}`;
+export function formatModelPrice(price: ModelPrice, pointsUnitName = "积分") {
+  const currency = price.currency === "POINTS" ? pointsUnitName : price.currency;
+  if (price.mode === "perMillionTokens") return `${translateMessage("输入")} ${price.input} / ${translateMessage("输出")} ${price.output} ${currency}/1M Token`;
+  return `${price.amount} ${currency}/${translateMessage(price.mode === "perRequest" ? "次" : "秒")}`;
 }
 
 export async function loadModelCloud(token: string, signal?: AbortSignal): Promise<Cloud> {

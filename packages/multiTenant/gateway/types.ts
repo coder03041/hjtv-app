@@ -1,4 +1,8 @@
-import type { BillingCredit, BillingReleaseMetadata, BillingSettlement, BillingSnapshot, BillingUsage } from "@toonflow/multi-tenant-billing/config";
+import type {
+  BillingCredit, BillingPointsPurchase, BillingReleaseMetadata, BillingSettlement, BillingSnapshot, BillingUsage,
+  CreateOrganizationInput, ListOrganizationsInput, OrganizationDetail, OrganizationSummary, OrgMemberItem, PointsConfig,
+  PurchaseOrgPointsInput, RemoveOrgMemberInput, SaveOrgMemberInput, UpdateOrganizationInput, UserOrganizationInfo,
+} from "@toonflow/multi-tenant-billing/config";
 import type { ManagedModelProvider, ModelPrice, ModelProvider, ModelRoute } from "@toonflow/multi-tenant-models/config";
 
 export type ModelType = ModelRoute["type"];
@@ -9,6 +13,7 @@ export type ModelRequestContext = {
   requestId: string;
   payload: unknown;
   scope?: string;
+  projectName?: string;
   recoverExisting?: boolean;
 };
 export type AvailableModel = {
@@ -56,7 +61,7 @@ export interface ModelAdapter<T, Public, Cloud extends Record<string, unknown>> 
 
 export type ModelGatewayOptions<Upstreams extends ModelMap, Catalogs extends ModelMap, Cloud extends Record<string, unknown>> = {
   enabled(): boolean;
-  formatPrice(price: ModelPrice): string;
+  formatPrice(price: ModelPrice, pointsUnitName?: string): string;
   adapters: { [K in ModelType]: ModelAdapter<Upstreams[K], Catalogs[K], Cloud> };
   cloud: {
     parse(value: unknown): Cloud;
@@ -77,4 +82,8 @@ export type ModelRunInput<Upstream, Value> = {
   failure(): ModelOutcome;
 };
 export type ModelReservationRelease = { released: boolean; snapshot: BillingSnapshot };
-export type { BillingCredit, BillingReleaseMetadata, BillingUsage };
+export type {
+  BillingCredit, BillingPointsPurchase, BillingReleaseMetadata, BillingUsage, CreateOrganizationInput, ListOrganizationsInput,
+  OrganizationDetail, OrganizationSummary, OrgMemberItem, PointsConfig, PurchaseOrgPointsInput, RemoveOrgMemberInput,
+  SaveOrgMemberInput, UpdateOrganizationInput, UserOrganizationInfo,
+};

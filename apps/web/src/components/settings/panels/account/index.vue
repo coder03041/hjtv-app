@@ -453,13 +453,14 @@ onBeforeUnmount(() => {
 
   .overview {
     display: grid;
-    gap: 16px;
+    gap: 20px;
 
     .profileCard {
       display: flex;
       align-items: center;
+      flex-wrap: wrap;
       gap: 14px;
-      padding: 18px;
+      padding: 20px;
       border: 1px solid var(--el-border-color-light);
       border-radius: var(--ui-radius-large);
       background: var(--el-fill-color-extra-light);
@@ -468,8 +469,13 @@ onBeforeUnmount(() => {
         display: flex;
         flex-shrink: 0;
         flex-wrap: wrap;
+        align-items: center;
         justify-content: flex-end;
+        gap: 8px;
         margin-left: auto;
+
+        .el-button { height: 36px; margin: 0; }
+        .el-button + .el-button { margin-left: 0; }
       }
 
       .profileIcon {
@@ -501,7 +507,7 @@ onBeforeUnmount(() => {
 
     .accountTabs {
       display: grid;
-      gap: 16px;
+      gap: 20px;
       min-width: 0;
 
       .tabSwitch {
@@ -511,19 +517,19 @@ onBeforeUnmount(() => {
 
       .overviewContent {
         display: grid;
-        gap: 16px;
+        gap: 20px;
 
         .summaryGrid {
           display: grid;
           grid-template-columns: repeat(3, minmax(0, 1fr));
-          gap: 12px;
+          gap: 16px;
 
           .summaryCard {
             display: grid;
             justify-items: start;
-            gap: 14px;
+            gap: 16px;
             min-width: 0;
-            padding: 18px;
+            padding: 20px;
             border: 1px solid var(--el-border-color-light);
             border-radius: var(--ui-radius-large);
             background: var(--el-fill-color-extra-light);
@@ -547,14 +553,16 @@ onBeforeUnmount(() => {
 
             .rechargeButton {
               width: 100%;
+              height: 36px;
               min-height: 36px;
+              margin: 0;
               font-weight: 600;
             }
           }
         }
 
         .usageCard, .trendCard {
-          padding: 18px;
+          padding: 20px;
           border: 1px solid var(--el-border-color-light);
           border-radius: var(--ui-radius-large);
 
@@ -680,6 +688,9 @@ onBeforeUnmount(() => {
           justify-content: space-between;
           align-self: end;
           gap: 16px;
+
+          .el-button { height: 36px; margin: 0; }
+          .el-button + .el-button { margin-left: 0; }
         }
       }
 

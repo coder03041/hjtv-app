@@ -106,12 +106,15 @@ watch(visible, value => { if (value) void refreshModelChoices().catch(() => {});
   .modelButton {
     max-width: 100%;
     min-width: 0;
-    height: 28px;
-    padding: 0 8px;
+    height: 32px;
+    margin: 0;
+    padding: 0 10px;
+    border-radius: calc(var(--ui-radius) * 2);
     color: var(--el-text-color-regular);
 
     > span {
       display: flex;
+      align-items: center;
       gap: 6px;
       min-width: 0;
     }

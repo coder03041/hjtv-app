@@ -1,6 +1,6 @@
 import type { Request } from "express";
 import { lstat, mkdir, realpath, stat } from "@toonflow/file";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import conf from "@/utils/conf";
 import { getMobileLinkConfig, isMobileLinkRequest } from "@/utils/mobileLink";
 import { getRuntimePlatform } from "@/lib/platform";
@@ -42,6 +42,11 @@ export function isLocalWorkspaceRequest(req: Request) {
   const localOrigin = `${req.protocol}://${req.get("host")}`;
   const sameOrigin = origin === undefined ? req.get("referer")?.startsWith(`${localOrigin}/`) : origin === localOrigin;
   return isLocalHostRequest(req) && sameOrigin && req.get("x-toonflow-workspace") === "1";
+}
+
+export function workspaceProjectName(cwd: string) {
+  const name = basename(cwd);
+  return name.trim() ? name.slice(0, 64) : undefined;
 }
 
 export async function resolveWorkspace(req: Request, path: string) {

@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { t, translateMessage } from "@/lib/i18n";
+import { getAppEnvLabel, resolveChannelApiBaseUrl } from "@/lib/runtimeEnv";
+import { getLocalProject, isExploreUrl, listLocalProjects, useLocalExplore } from "./explore";
 import { homeAdvertisementsConfig } from "./homeAdvertisements";
 import type {
   AuthenticatedOptions, Captcha, Channel, CreateSubAccountParams, ExploreDetail, ExplorePage, ExploreParams, ExploreProcess, ExploreProject,
@@ -160,13 +162,6 @@ function isDate(value: unknown): value is string {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-function isExploreUrl(value: unknown, allowEmpty = false): value is string {
-  if (allowEmpty && value === "") return true;
-  if (typeof value !== "string" || !URL.canParse(value)) return false;
-  const url = new URL(value);
-  return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password;
-}
-
 function validateExploreId(id: string, status = 400) {
   if (typeof id !== "string" || !id.trim() || id.length > 200) fail("探索项目 ID 无效", status);
 }
@@ -198,28 +193,24 @@ const homeAdvertisement = z.object({
   return advertisementSettingsPanels.includes(advertisement.actionTarget);
 });
 
-const defaultApiBaseUrl = "https://api.huiyun-ai.cn";
-
 function getApiBaseUrl(): string {
-  const raw = (process.env.HJTV_API_BASE_URL?.trim() || defaultApiBaseUrl).replace(/\/+$/, "");
-  if (!URL.canParse(raw)) fail("渠道服务地址配置无效，请检查 HJTV_API_BASE_URL", 500);
-  const url = new URL(raw);
-  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
-    fail("渠道服务地址配置无效，请检查 HJTV_API_BASE_URL", 500);
-  }
-  return raw;
+  const { url, invalid } = resolveChannelApiBaseUrl();
+  if (invalid) fail("渠道服务地址配置无效，请检查 HJTV_API_BASE_URL", 500);
+  if (!url) fail(`当前为本机${getAppEnvLabel()}，尚未配置外部渠道服务地址（HJTV_API_BASE_URL）`, 503);
+  return url;
 }
 
 export class Hjtv implements Channel {
   private async request<T>(params: {
     path: string; method: "GET" | "POST"; data?: unknown; token?: string; signal?: AbortSignal; timeout?: number; sensitiveValues?: string[]; cache?: "no-store";
   }): Promise<T> {
+    const url = getApiBaseUrl() + params.path;
     const timeout = AbortSignal.timeout(params.timeout ?? 20000);
     const signal = params.signal ? AbortSignal.any([params.signal, timeout]) : timeout;
     let response: Response | undefined;
     let body: { code?: unknown; data?: unknown; message?: unknown } | null;
     try {
-      response = await fetch(getApiBaseUrl() + params.path, {
+      response = await fetch(url, {
         method: params.method,
         signal,
         redirect: "error",
@@ -757,6 +748,7 @@ export class Hjtv implements Channel {
 
   async getExploreProjects(params: ExploreParams, options?: RequestOptions): Promise<ExplorePage> {
     if (!Number.isSafeInteger(params.limit) || params.limit < 1 || params.limit > 50) fail("每页数量必须为 1 至 50 的整数");
+    if (useLocalExplore()) return listLocalProjects(params, options?.signal);
     const page = await this.request<ExplorePage>({
       method: "POST", path: "/v1/explore/getProjects", signal: options?.signal,
       data: {
@@ -772,11 +764,12 @@ export class Hjtv implements Channel {
       || typeof item.name !== "string" || !item.name.trim()) || new Set(page.categories.map(item => item.id)).size !== page.categories.length) fail("探索分类响应格式不正确", 502);
     page.list.forEach(validateExploreProject);
     if (new Set(page.list.map(project => project.id)).size !== page.list.length) fail("探索项目 ID 重复", 502);
-    return page;
+    return { ...page, source: "cloud" };
   }
 
   async getExploreProject(projectId: string, options?: RequestOptions): Promise<ExploreDetail> {
     validateExploreId(projectId);
+    if (useLocalExplore()) return (await getLocalProject(projectId, options?.signal)).detail;
     const project = await this.request<ExploreDetail>({ method: "POST", path: "/v1/explore/getProject", data: { projectId }, signal: options?.signal });
     validateExploreProject(project);
     if (project.id !== projectId || typeof project.description !== "string"
@@ -786,7 +779,10 @@ export class Hjtv implements Channel {
 
   async getExploreProcess(projectId: string, options?: RequestOptions): Promise<ExploreProcess> {
     validateExploreId(projectId);
-    const process = await this.request<ExploreProcess>({ method: "POST", path: "/v1/explore/getProcess", data: { projectId }, signal: options?.signal });
+    const local = useLocalExplore();
+    const process = local ? (await getLocalProject(projectId, options?.signal)).process
+      : await this.request<ExploreProcess>({ method: "POST", path: "/v1/explore/getProcess", data: { projectId }, signal: options?.signal });
+    if (local && !process) fail("未开放", 404);
     if (!process || !Array.isArray(process.canvases) || !process.canvases.length) fail("制作过程响应格式不正确", 502);
     const canvasIds = new Set<string>();
     for (const canvas of process.canvases) {
@@ -846,12 +842,18 @@ export class Hjtv implements Channel {
 
   async getExploreDownload(projectId: string, options?: RequestOptions): Promise<{ downloadUrl: string }> {
     validateExploreId(projectId);
+    if (useLocalExplore()) {
+      const { downloadUrl } = await getLocalProject(projectId, options?.signal);
+      if (!downloadUrl) fail("未开放", 404);
+      return { downloadUrl };
+    }
     const download = await this.request<{ downloadUrl: string }>({ method: "POST", path: "/v1/explore/getDownload", data: { projectId }, signal: options?.signal });
     if (!isExploreUrl(download?.downloadUrl) || new URL(download.downloadUrl).protocol !== "https:") fail("项目下载地址无效", 502);
     return download;
   }
 
   async getSponsorList(options?: RequestOptions): Promise<Sponsor[]> {
+    if (useLocalExplore()) return [];
     const sponsors = await this.request<Sponsor[]>({ method: "POST", path: "/web/sponsor/getSponsorList", data: null, signal: options?.signal });
     if (!Array.isArray(sponsors) || sponsors.some(item => !item || !Number.isSafeInteger(item.id) || item.id < 1
       || typeof item.name !== "string" || typeof item.logoUrl !== "string" || typeof item.readme !== "string")) fail("赞助商响应格式不正确", 502);
@@ -859,6 +861,7 @@ export class Hjtv implements Channel {
   }
 
   async getExploreUploadSignature(params: ExploreUploadSignatureParams, options: AuthenticatedOptions): Promise<ExploreUploadSignature> {
+    if (useLocalExplore()) fail("未开放", 404);
     const data = await this.request<ExploreUploadSignature>({
       ...authenticated(options), method: "POST", path: "/web/toonflow/explore/getUploadSignature", data: params,
     });
@@ -872,6 +875,7 @@ export class Hjtv implements Channel {
   }
 
   async uploadExploreProject(params: UploadExploreProjectParams, options: AuthenticatedOptions): Promise<ExploreSubmission> {
+    if (useLocalExplore()) fail("未开放", 404);
     const data = await this.request<ExploreSubmission>({
       ...authenticated(options), method: "POST", path: "/web/toonflow/explore/uploadProject", data: params, timeout: 60000,
     });

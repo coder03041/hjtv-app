@@ -608,6 +608,17 @@
 
 > 对应前端组件：[explore/index.vue](../apps/web/src/pages/home/pages/explore/index.vue)、[exploreDetail.vue](../apps/web/src/pages/home/pages/explore/exploreDetail.vue)、[publishWorkDialog.vue](../apps/web/src/pages/home/pages/explore/publishWorkDialog.vue)、[about/index.vue](../apps/web/src/components/settings/panels/about/index.vue)
 
+### 多租户创作端如何选择作品来源
+
+创作端通过 `POST /api/channel/community/getExploreProjects` 访问列表，需要创作会话、同源请求和 `x-toonflow-workspace: 1`。下文的“无需鉴权”仅指渠道上游。首页取 3 条，进入探索后每页取 24 条。
+
+- 多租户开启且 `HJTV_API_BASE_URL` 留空时，列表、详情、制作过程和下载地址只读服务端数据目录下的 `exploreProjects.json`。文件不存在时列表返回 `200`、`source: "unconfigured"` 和空页，探索页显示“未开放”。已配置时为 `source: "local"`。本地目录不支持签名和投稿。
+- 若已部署渠道服务，将 `HJTV_API_BASE_URL` 设为其 HTTP(S) 基址，可带代理路径前缀，不能包含账号密码、查询或片段。独立模式仍沿用原渠道默认地址。远端列表成功时创作端标记 `source: "cloud"`，失败保留错误和重试，不切换目录。此变量影响所有 hjtv 渠道业务。
+
+本地目录的根对象包含下文第 1 节的 `categories` 和 `list` 两个数组，不含 `nextCursor`。每条作品按第 2 节的详情结构填写，可附加 `categoryId`、第 3 节的 `process` 对象和第 4 节的 HTTPS `downloadUrl`。分类和作品各自的 ID 必须唯一，指定的分类必须存在。服务端按文件顺序分页，支持分类筛选和标题、作者名、简介搜索。续页原样传入上一页的 `nextCursor`。
+
+文件中的内容对该部署所有已登录创作账号公开，请仅收录已获准公开的内容。文件上限 8 MiB，每次请求重新读取，建议原子替换。文件不可读或目录格式错误时返回 `503`。服务端不会扫描私人工作区。详情通过 `hasProcess`、`hasDownload` 标记可用操作，列表和详情均不返回画布及下载地址。
+
 ### 1. 探索作品分页列表（无需鉴权）
 - **请求**：`POST /v1/explore/getProjects` -> `{ "limit": 20, "cursor": "可选", "categoryId": "可选", "searchKeyword": "可选" }`
 - **响应 `data`**：
@@ -651,7 +662,7 @@
             "media": { "type": "image", "url": "https://..." }
           }
         ],
-        "edges": [{ "id": "e1", "source": "n1", "target": "n2" }]
+        "edges": []
       }
     ]
   }

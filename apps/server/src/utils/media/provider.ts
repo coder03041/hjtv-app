@@ -26,7 +26,7 @@ type ObjectExpression = Extract<Expression, { type: "ObjectExpression" }>;
 const providerTranspiler = new Bun.Transpiler({ loader: "ts", target: "bun", define: { require: "undefined" } });
 const accountSourcePrefix = "// Toonflow account provider\n";
 
-const providerIdSchema = z.string().max(96).regex(/^[a-z][a-zA-Z0-9]*$/)
+const providerIdSchema = z.string().max(96).regex(/^[a-z][a-zA-Z0-9-]*$/)
   .refine(value => !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(value), "供应商 ID 不能是系统保留文件名");
 export function getMediaProviderFileParts(fileName: string) {
   const ext = fileName.endsWith(".ts") ? ".ts" : fileName.endsWith(".json") ? ".json" : "";
@@ -399,7 +399,7 @@ function tryParseProtocolProvider(source: string): ProtocolProviderDefinition | 
   };
 }
 
-function parseProvider(source: string, accountLanguage = false) {
+function parseProvider(source: string, accountLanguage = false, textOnly = false) {
   if (Buffer.byteLength(source, "utf8") > 2 * 1024 * 1024) invalid("供应商文件不能超过 2 MB");
   const protocolConfig = !accountLanguage ? tryParseProtocolProvider(source) : undefined;
   if (protocolConfig) {
@@ -482,7 +482,13 @@ function parseProvider(source: string, accountLanguage = false) {
     const url = new URL(value);
     return !url.username && !url.password && !url.hash;
   }).safeParse(modelsUrl).success) invalid("模型列表地址须为不含凭据或片段的 HTTP URL");
-  const models = mediaModelsSchema.safeParse(value("models") ?? [], validationOptions());
+  const rawModels = value("models");
+  const modelInput = textOnly && rawModels !== undefined
+    ? Array.isArray(rawModels)
+      ? rawModels.map(model => model && typeof model === "object" && !Array.isArray(model) && !("type" in model) ? { ...model, type: "text" } : model)
+      : rawModels
+    : rawModels ?? [];
+  const models = mediaModelsSchema.safeParse(modelInput, validationOptions());
   if (!models.success) invalid(models.error.issues.map(issue => translateMessage(issue.message)).join("; "));
   const rules = providerRulesSchema.safeParse(value("rules") ?? []);
   if (!rules.success) invalid("供应商 rules 必须为表单配置对象数组");
@@ -523,7 +529,7 @@ export function validateMediaProviderSource(source: string) {
 }
 
 export function validateTextProviderSource(source: string) {
-  const parsed = parseProvider(source);
+  const parsed = parseProvider(source, false, true);
   if (parsed.kind !== "script") invalid("文本供应商请使用标准配置脚本");
   if (parsed.models.some(model => model.type !== "text")) invalid("文本供应商只能包含文本模型");
   const checked = providerSchema.safeParse({
@@ -851,6 +857,8 @@ export async function refreshMediaProviderModels(fileName: string, revision: str
 export async function discoverMediaProviderModels(
   input: {
     fileName?: string;
+    source?: string;
+    config?: Record<string, unknown>;
     apiUrl?: string;
     apiKey?: string;
     modelsUrl?: string;
@@ -875,6 +883,9 @@ export async function discoverMediaProviderModels(
     if (storedRaw && typeof storedRaw === "object" && !Array.isArray(storedRaw)) {
       storedConfig = storedRaw as Record<string, unknown>;
     }
+  } else if (input.source) {
+    meta = validateMediaProviderSource(input.source);
+    if (input.config && typeof input.config === "object" && !Array.isArray(input.config)) storedConfig = input.config;
   }
   const { config: mergedConfig } = await resolveGatewayProviderConfig(
     meta ?? {},
@@ -891,7 +902,8 @@ export async function discoverMediaProviderModels(
   const fallbackUrls = Array.isArray(mergedConfig.fallbackUrls)
     ? mergedConfig.fallbackUrls.filter((u): u is string => typeof u === "string")
     : [];
-  const probeUrls = buildModelsProbeUrls(input.modelsUrl?.trim() || meta?.modelsUrl, apiUrl, fallbackUrls);
+  const configuredModelsUrl = typeof storedConfig.modelsUrl === "string" ? storedConfig.modelsUrl.trim() : "";
+  const probeUrls = buildModelsProbeUrls(input.modelsUrl?.trim() || meta?.modelsUrl || configuredModelsUrl, apiUrl, fallbackUrls);
   if (!probeUrls.length) invalid("请先填写 API 地址、选择连接渠道或配置 modelsUrl");
   const apiKey = typeof mergedConfig.apiKey === "string" ? mergedConfig.apiKey.trim().replace(/^Bearer(?:\s+|$)/i, "").trim() : "";
   const extraHeaders = mergedConfig.headers && typeof mergedConfig.headers === "object" && !Array.isArray(mergedConfig.headers)

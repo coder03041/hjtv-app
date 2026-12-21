@@ -14,6 +14,20 @@ import { getMissingBrowserFeatures } from "@/lib/browserCapabilities";
 import { publicWeb } from "@/stores/multiTenant";
 import { detectLocale, locale, setLocale, translate } from "@toonflow/i18n/vue";
 
+// ACT: 构建产物更新后，已打开的页面仍引用旧哈希分包；加载失败时自动刷新一次以获取新入口，避免停留在失效页面。
+const chunkReloadKey = "toonflow.chunkReload";
+window.addEventListener("vite:preloadError", event => {
+  event.preventDefault();
+  const payload = (event as Event & { payload?: unknown }).payload;
+  const message = payload instanceof Error ? payload.message : String(payload ?? "");
+  const failedUrl = message.match(/https?:\/\/\S+/)?.[0] ?? window.location.href;
+  try {
+    if (sessionStorage.getItem(chunkReloadKey) === failedUrl) return;
+    sessionStorage.setItem(chunkReloadKey, failedUrl);
+  } catch {}
+  window.location.reload();
+});
+
 setLocale(detectLocale(navigator.languages));
 document.documentElement.classList.toggle("dark", window.matchMedia("(prefers-color-scheme: dark)").matches);
 document.documentElement.lang = locale.value;

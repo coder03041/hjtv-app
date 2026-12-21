@@ -15,7 +15,7 @@
         <icon-search :size="18" aria-hidden="true" />
       </el-button>
     </el-tooltip>
-    <el-tooltip v-else-if="button === 'assets' && hasCanvas && currentUser?.role !== 'user'" :content="assetsVisible ? '关闭素材库' : '打开素材库'" :placement="placement" :showArrow="false" :hideAfter="0" :enterable="false" :triggerKeys="[]">
+    <el-tooltip v-else-if="button === 'assets' && hasCanvas" :content="assetsVisible ? '关闭素材库' : '打开素材库'" :placement="placement" :showArrow="false" :hideAfter="0" :enterable="false" :triggerKeys="[]">
       <el-button class="toolButton" text :type="assetsVisible ? 'primary' : 'default'" :aria-pressed="assetsVisible" aria-label="素材库" @click="assetsVisible = !assetsVisible">
         <icon-folders :size="18" aria-hidden="true" />
       </el-button>
@@ -45,7 +45,6 @@ import { markMessages, translate } from "@toonflow/i18n/vue";
 import { computed, ref, watch } from "vue";
 import { IconPointer, IconHandStop, IconMarquee2, IconPlus, IconSearch, IconFolders, IconHelp, IconBook, IconBug } from "@tabler/icons-vue";
 import { touchScreen } from "@/lib/platform";
-import { currentUser } from "@/stores/multiTenant";
 
 export type CanvasToolButton = "add" | "pointer" | "search" | "assets" | "help";
 export type CanvasPointerTool = "move" | "hand" | "select";
@@ -104,5 +103,12 @@ watch(hasHelp, visible => {
   display: flex;
   flex-direction: column;
   gap: 4px;
+
+  .el-button {
+    justify-content: flex-start;
+    min-height: 34px;
+    margin: 0;
+  }
+  .el-button + .el-button { margin-left: 0; }
 }
 </style>

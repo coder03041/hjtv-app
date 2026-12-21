@@ -55,6 +55,8 @@
         "@toonflow/mcp": "workspace:*",
         "@toonflow/multi-tenant-auth": "workspace:*",
         "@toonflow/multi-tenant-billing": "workspace:*",
+        "@toonflow/multi-tenant-db": "workspace:*",
+        "@toonflow/multi-tenant-experts": "workspace:*",
         "@toonflow/multi-tenant-gateway": "workspace:*",
         "@toonflow/multi-tenant-models": "workspace:*",
         "@toonflow/multi-tenant-source-mapping": "workspace:*",
@@ -129,6 +131,7 @@
         "@toonflow/i18n": "workspace:*",
         "@toonflow/model-icons": "workspace:*",
         "@toonflow/multi-tenant-admin-web": "workspace:*",
+        "@toonflow/multi-tenant-experts": "workspace:*",
         "@toonflow/multi-tenant-user-web": "workspace:*",
         "@toonflow/node-image": "workspace:*",
         "@toonflow/node-shared": "workspace:*",
@@ -383,6 +386,7 @@
       "dependencies": {
         "@toonflow/i18n": "workspace:*",
         "@toonflow/multi-tenant-billing": "workspace:*",
+        "@toonflow/multi-tenant-experts": "workspace:*",
         "@toonflow/multi-tenant-models": "workspace:*",
         "@toonflow/multi-tenant-source-mapping": "workspace:*",
         "@toonflow/provider-web": "workspace:*",
@@ -422,6 +426,14 @@
         "@toonflow/file": "workspace:*",
         "drizzle-orm": "^0.45.4",
         "mysql2": "^3.24.6",
+        "zod": "^4.6.2",
+      },
+    },
+    "packages/multiTenant/experts": {
+      "name": "@toonflow/multi-tenant-experts",
+      "version": "0.0.0",
+      "dependencies": {
+        "@toonflow/multi-tenant-db": "workspace:*",
         "zod": "^4.6.2",
       },
     },
@@ -1369,7 +1381,7 @@
 
     "@lezer/markdown": ["@lezer/markdown@1.7.2", "https://registry.npmmirror.com/@lezer/markdown/-/markdown-1.7.2.tgz", { "dependencies": { "@lezer/common": "^1.5.0", "@lezer/highlight": "^1.0.0" } }, "sha512-iTkYvoVcKt3WkeL7qUDyXHONZEwLio4wj8KTNi2dnjQEXBZKMV63BpQrPqfsM+OkvuRbiSTAcycYAsQzLhRNoQ=="],
 
-    "@lobehub/icons-static-svg": ["@lobehub/icons-static-svg@1.106.0", "https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.106.0.tgz", {}, "sha512-yRLkEGfCsOh6ZDSIPsA6HrI1ynh9gI1LECZaeFIzpuEHv9ON2i+SzwLnE2iYfW/agsms54QL+OhPde9WpEi/uA=="],
+    "@lobehub/icons-static-svg": ["@lobehub/icons-static-svg@1.106.0", "", {}, "sha512-yRLkEGfCsOh6ZDSIPsA6HrI1ynh9gI1LECZaeFIzpuEHv9ON2i+SzwLnE2iYfW/agsms54QL+OhPde9WpEi/uA=="],
 
     "@marijn/find-cluster-break": ["@marijn/find-cluster-break@1.0.4", "https://registry.npmmirror.com/@marijn/find-cluster-break/-/find-cluster-break-1.0.4.tgz", {}, "sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ=="],
 
@@ -1684,6 +1696,8 @@
     "@toonflow/multi-tenant-billing": ["@toonflow/multi-tenant-billing@workspace:packages/multiTenant/billing"],
 
     "@toonflow/multi-tenant-db": ["@toonflow/multi-tenant-db@workspace:packages/multiTenant/db"],
+
+    "@toonflow/multi-tenant-experts": ["@toonflow/multi-tenant-experts@workspace:packages/multiTenant/experts"],
 
     "@toonflow/multi-tenant-gateway": ["@toonflow/multi-tenant-gateway@workspace:packages/multiTenant/gateway"],
 

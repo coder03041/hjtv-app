@@ -4,8 +4,17 @@ import { calculateModelPrice, createModelRouting } from "@toonflow/multi-tenant-
 import { getPublicModelId, modelRouteSchema, modelRoutesSchema, modelRoutingRevisionSchema, publicModelIdSchema, modelProviderSchema, modelProvidersSchema } from "@toonflow/multi-tenant-models/config";
 import type { ManagedModelProvider, ModelProvider, ModelRoute, ProviderConfigurationSnapshot } from "@toonflow/multi-tenant-models/config";
 import { createBilling } from "@toonflow/multi-tenant-billing";
-import { billingUsageSchema } from "@toonflow/multi-tenant-billing/config";
-import type { BillingCredit, BillingReleaseMetadata, BillingUsage } from "@toonflow/multi-tenant-billing/config";
+import {
+  adminLedgerQuerySchema, auditLogQuerySchema, billingPointsPurchaseSchema, billingUsageSchema, createOrganizationSchema,
+  createRedemptionBatchSchema, listOrganizationsSchema, listRedemptionCodesSchema, pointsConfigRevisionSchema, pointsConfigSchema,
+  purchaseOrgPointsSchema, redeemCodeInputSchema, removeOrgMemberSchema, revokeRedemptionCodeSchema, saveOrgMemberSchema,
+  updateOrganizationSchema,
+} from "@toonflow/multi-tenant-billing/config";
+import type {
+  AdminLedgerQuery, AuditLogQuery, AuditRecordInput, BillingCredit, BillingPointsPurchase, BillingReleaseMetadata,
+  BillingUsage, CreateOrganizationInput, ListOrganizationsInput, ListRedemptionCodesInput, PointsConfig, PurchaseOrgPointsInput,
+  RedemptionCodeInput, RemoveOrgMemberInput, RevokeRedemptionCodeInput, SaveOrgMemberInput, UpdateOrganizationInput,
+} from "@toonflow/multi-tenant-billing/config";
 import type { AvailableModel, ModelExecution, ModelFinalization, ModelGatewayOptions, ModelMap, ModelOutcome, ModelRequestContext, ModelRunFailure, ModelRunInput, ModelType, ModelExecutionResources, PublicModel } from "./types";
 
 export type * from "./types";
@@ -24,7 +33,8 @@ const executionSchema = z.strictObject({
 });
 const contextSchema = z.strictObject({
   actor: z.object({ id: z.string().min(1).max(64), role: z.enum(["user", "admin"]) }).nullable(),
-  requestId: z.uuid(), payload: z.unknown(), scope: z.string().min(1).max(4096).optional(), recoverExisting: z.boolean().optional(),
+  requestId: z.uuid(), payload: z.unknown(), scope: z.string().min(1).max(4096).optional(),
+  projectName: z.string().trim().min(1).max(64).optional(), recoverExisting: z.boolean().optional(),
 });
 const outcomeSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("usage"), usage: billingUsageSchema }),
@@ -199,7 +209,8 @@ export function createModelGateway<Upstreams extends ModelMap, Catalogs extends 
       requestHash = hashRequest({ owner: input.actor.id, routeId: route.id, revision, payload: input.payload, scope: input.scope });
     }
     const result = await billingAccess(() => billing.reserve({
-      userId: input.actor!.id, requestId: input.requestId, requestHash, route, revision, maximumUsage, recoverExisting: input.recoverExisting,
+      userId: input.actor!.id, requestId: input.requestId, requestHash, route, revision, maximumUsage,
+      projectName: input.projectName, recoverExisting: input.recoverExisting,
     }));
     return result.id;
   }
@@ -316,13 +327,16 @@ export function createModelGateway<Upstreams extends ModelMap, Catalogs extends 
       if (!options.enabled()) fail("多租户模型路由尚未开启", 403);
       const current = await read();
       const resources = executionResources(current.revision);
+      const pointsUnitName = current.routes.some(route => route.enabled && route.salePrice.currency === "POINTS")
+        ? (await billingAccess(() => billing.readPointsConfig())).config.unitName
+        : undefined;
       const catalog: (Catalogs[K] & PublicModel)[] = [];
       for (const route of current.routes) {
         if (!route.enabled || !types.includes(route.type as K)) continue;
         const adapter = options.adapters[route.type as K];
         const execution = { route, revision: current.revision,
           upstream: await readUpstream(route.type as K, route, current.revision, resources) };
-        const label = options.formatPrice(route.salePrice);
+        const label = options.formatPrice(route.salePrice, pointsUnitName);
         const attributes = await routeAccess(() => adapter.publicModel(execution));
         if (!attributes || typeof attributes !== "object" || Array.isArray(attributes)) fail("平台模型能力配置无效", 503);
         catalog.push({ ...attributes, providerId: "multiTenant", providerLabel: "hjtv", routeId: route.id, modelId: getPublicModelId(route),
@@ -335,7 +349,9 @@ export function createModelGateway<Upstreams extends ModelMap, Catalogs extends 
       const execution = await resolve(type, providerId, modelId, undefined, request);
       const result = quote(execution, await routeAccess(() => options.adapters[type].maximumUsage(execution, request)));
       if (!result) fail("当前模型暂时无法报价");
-      return result;
+      if (result.currency !== "POINTS") return result;
+      const points = await billingAccess(() => billing.readPointsConfig());
+      return { ...result, pointsUnitName: points.config.unitName };
     },
     reserve,
     async reserveSnapshot<K extends ModelType>(type: K, providerId: string, modelId: string, snapshot: string, request: unknown, context: ModelRequestContext) {
@@ -360,7 +376,90 @@ export function createModelGateway<Upstreams extends ModelMap, Catalogs extends 
       return { value: result.value, billing: settlement };
     },
     readBalance(userId: string) { return billingAccess(() => billing.read(userId)); },
+    grantWelcomePoints(userId: string) { return billingAccess(() => billing.grantWelcomePoints(userId)); },
     credit(input: BillingCredit) { return billingAccess(() => billing.credit(input)); },
+    readPointsConfig() { return billingAccess(() => billing.readPointsConfig()); },
+    savePointsConfig(config: PointsConfig, expectedRevision: number) {
+      const value = pointsConfigSchema.parse(config);
+      const revision = pointsConfigRevisionSchema.parse(expectedRevision);
+      return billingAccess(() => billing.savePointsConfig(value, revision));
+    },
+    createRedemptionBatch(input: RedemptionCodeInput, actorId: string) {
+      const value = createRedemptionBatchSchema.parse(input);
+      return billingAccess(() => billing.createRedemptionBatch(value, actorId));
+    },
+    listRedemptionCodes(input: ListRedemptionCodesInput) {
+      const value = listRedemptionCodesSchema.parse(input);
+      return billingAccess(() => billing.listRedemptionCodes(value));
+    },
+    revokeRedemptionCodes(input: RevokeRedemptionCodeInput) {
+      const value = revokeRedemptionCodeSchema.parse(input);
+      return billingAccess(() => billing.revokeRedemptionCodes(value));
+    },
+    redeemCode(userId: string, input: string) {
+      const value = redeemCodeInputSchema.parse({ code: input });
+      return billingAccess(() => billing.redeemCode(userId, value.code));
+    },
+    getCommercialOverview(days: 7 | 30 | 90) {
+      return billingAccess(() => billing.getCommercialOverview(days));
+    },
+    getUserProjectCost(userId: string, projectName: string) {
+      const id = z.uuid().parse(userId);
+      const project = z.string().trim().min(1).max(64).parse(projectName);
+      return billingAccess(() => billing.getUserProjectCost(id, project));
+    },
+    queryAdminLedger(input: AdminLedgerQuery) {
+      const value = adminLedgerQuerySchema.parse(input);
+      return billingAccess(() => billing.queryAdminLedger(value));
+    },
+    exportAdminLedgerCsv(input: AdminLedgerQuery) {
+      const value = adminLedgerQuerySchema.parse(input);
+      return billingAccess(() => billing.exportAdminLedgerCsv(value));
+    },
+    recordAudit(input: AuditRecordInput) {
+      return billingAccess(() => billing.recordAudit(input));
+    },
+    listAudits(input: AuditLogQuery) {
+      const value = auditLogQuerySchema.parse(input);
+      return billingAccess(() => billing.listAudits(value));
+    },
+    purchasePoints(input: BillingPointsPurchase) {
+      const value = billingPointsPurchaseSchema.parse(input);
+      return billingAccess(() => billing.purchasePoints(value));
+    },
+    listOrganizations(input: ListOrganizationsInput) {
+      const value = listOrganizationsSchema.parse(input);
+      return billingAccess(() => billing.listOrganizations(value));
+    },
+    createOrganization(input: CreateOrganizationInput, actorId: string) {
+      const value = createOrganizationSchema.parse(input);
+      return billingAccess(() => billing.createOrganization(value, actorId));
+    },
+    updateOrganization(input: UpdateOrganizationInput) {
+      const value = updateOrganizationSchema.parse(input);
+      return billingAccess(() => billing.updateOrganization(value));
+    },
+    getOrganizationDetail(orgId: string) {
+      const value = z.uuid().parse(orgId);
+      return billingAccess(() => billing.getOrganizationDetail(value));
+    },
+    saveOrgMember(input: SaveOrgMemberInput) {
+      const value = saveOrgMemberSchema.parse(input);
+      return billingAccess(() => billing.saveOrgMember(value));
+    },
+    removeOrgMember(input: RemoveOrgMemberInput) {
+      const value = removeOrgMemberSchema.parse(input);
+      return billingAccess(() => billing.removeOrgMember(value));
+    },
+    purchaseOrgPoints(input: PurchaseOrgPointsInput, actorId: string) {
+      const value = purchaseOrgPointsSchema.parse(input);
+      return billingAccess(() => billing.purchaseOrgPoints(value, actorId));
+    },
+    releaseOrgReservation(orgId: string, requestId: string, metadata: BillingReleaseMetadata) {
+      const id = z.uuid().parse(orgId);
+      const chargeId = z.uuid().parse(requestId);
+      return billingAccess(() => billing.releaseOrgReservation(id, chargeId, metadata));
+    },
     async releaseReservation(userId: string, requestId: string, metadata: BillingReleaseMetadata) {
       const previous = await billingAccess(() => billing.getCharge(requestId, userId));
       await billingAccess(() => billing.release(requestId, userId, metadata));

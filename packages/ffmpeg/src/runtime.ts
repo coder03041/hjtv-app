@@ -1,8 +1,10 @@
 import ffmpeg from "@renmu/fluent-ffmpeg";
-import { lstatSync, realpathSync, statSync } from "@toonflow/file";
+import { lstat, lstatSync, open, realpath, realpathSync, statSync } from "@toonflow/file";
 import { createRequire } from "node:module";
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import type { Readable } from "node:stream";
+import type { BrowserFfmpegRequest } from "./browserTypes";
+import { tenantMediaHeaderBlocked } from "./remote";
 
 type FfmpegInternals = ffmpeg.FfmpegCommand & {
   options: ffmpeg.FfmpegCommandOptions;
@@ -27,7 +29,7 @@ export function createFfmpeg(directory: string): typeof ffmpeg {
   }
 
   function resolvePath(path: string, folder = false): string {
-    if (!path || /[\x00-\x1f]/.test(path) || (/^[a-z][a-z\d+.-]*:/i.test(path) && !/^[a-z]:[\\/]/i.test(path))) {
+    if (!path || /[\x00-\x1f|;%]/.test(path) || (/^[a-z][a-z\d+.-]*:/i.test(path) && !/^[a-z]:[\\/]/i.test(path))) {
       throw new Error("FFmpeg 文件路径无效，不能使用协议或设备路径");
     }
     const target = resolve(root, path);
@@ -132,4 +134,72 @@ export function createFfmpeg(directory: string): typeof ffmpeg {
     Reflect.apply(command.ffprobe, command, args);
   };
   return factory;
+}
+
+function tenantPathError(message: string) {
+  return Object.assign(new Error(message), { status: 403 });
+}
+
+function tenantInputPath(root: string, path: string) {
+  if (!path || /[\x00-\x1f|;%]/.test(path) || isAbsolute(path) || /^[a-z]:[\\/]/i.test(path)
+    || /^[~/\\]/.test(path) || /^[a-z][a-z\d+.-]*:/i.test(path)) {
+    throw tenantPathError("FFmpeg 只能使用工作区内的相对输入路径");
+  }
+  if (path.replaceAll("\\", "/").split("/").includes("..")) throw tenantPathError("FFmpeg 输入路径不能越出工作区");
+  const target = resolve(root, path);
+  const offset = relative(root, target);
+  if (offset === ".." || offset.startsWith(`..${sep}`) || isAbsolute(offset) || target === root) {
+    throw tenantPathError("FFmpeg 输入路径不能越出工作区");
+  }
+  return target;
+}
+
+async function assertTenantInputFile(root: string, path: string) {
+  const target = tenantInputPath(root, path);
+  const parts = relative(root, target).split(sep).filter(Boolean);
+  let current = root;
+  let info: Awaited<ReturnType<typeof lstat>> | null = null;
+  for (const [index, part] of parts.entries()) {
+    current = resolve(current, part);
+    info = await lstat(current).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (!info) return;
+    if (info.isSymbolicLink()) throw tenantPathError("FFmpeg 不能通过符号链接访问输入文件");
+    if (index < parts.length - 1 && !info.isDirectory()) throw tenantPathError("FFmpeg 输入路径中的父级不是目录");
+  }
+  if (!info) return;
+  if (!info.isFile()) throw tenantPathError("FFmpeg 输入必须是普通文件");
+  const actual = await realpath(target);
+  const offset = relative(root, actual);
+  if (offset === ".." || offset.startsWith(`..${sep}`) || isAbsolute(offset)) {
+    throw tenantPathError("FFmpeg 输入路径不能越出工作区");
+  }
+  const handle = await open(actual, "r");
+  try {
+    const header = Buffer.alloc(256);
+    const { bytesRead } = await handle.read(header, 0, header.length, 0);
+    if (tenantMediaHeaderBlocked(header.subarray(0, bytesRead).toString("utf8"))) {
+      throw tenantPathError("FFmpeg 输入疑似播放列表、DASH、SDP 或拼接清单");
+    }
+  } finally {
+    await handle.close();
+  }
+}
+
+/** 普通账号任务在工作线程真正启动子进程前再次核对输入，缩小主线程校验与执行间的 TOCTOU 窗口。 */
+export async function assertTenantFfmpegInputs(root: string, request: BrowserFfmpegRequest) {
+  const actualRoot = realpathSync(root);
+  const sources: unknown[] = [];
+  if (request.options.source !== undefined) sources.push(request.options.source);
+  for (const call of request.calls) {
+    if (call.method !== "input" && call.method !== "addInput") continue;
+    const index = 0;
+    sources.push(call.undefinedArgs?.includes(index) ? undefined : call.args[index]);
+  }
+  for (const source of sources) {
+    if (typeof source !== "string") throw tenantPathError("FFmpeg 输入必须使用工作区内的相对路径");
+    await assertTenantInputFile(actualRoot, source);
+  }
 }

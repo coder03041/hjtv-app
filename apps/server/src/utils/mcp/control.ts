@@ -58,8 +58,10 @@ export function authorizeMcp(req: Request) {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-export function assertAppRequest(req: Request) {
+export function assertAppRequest(req: Request, options?: { allowSameOrigin?: boolean }) {
   getAppOrigin(req);
+  // ACT: 媒体元素与旧资产页面无法统一附加自定义头；同源 Origin/Referer 已由 getAppOrigin 校验，跨站请求仍会被拒绝。
+  if (options?.allowSameOrigin) return;
   if (req.get("x-toonflow-workspace") !== "1") throw Object.assign(new Error("只允许 hjtv 页面访问控制连接"), { status: 403 });
 }
 

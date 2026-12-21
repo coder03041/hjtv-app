@@ -3,14 +3,20 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Application, Request, Response } from "express";
 import { createMultiTenant } from "@toonflow/multi-tenant-auth";
-import type { AuthIdentity, ListUserOptions } from "@toonflow/multi-tenant-auth";
+import type { AuthIdentity, ListUserOptions, ManagedUser } from "@toonflow/multi-tenant-auth";
 import { createSourceMapping } from "@toonflow/multi-tenant-source-mapping";
+import { createSkillExperts } from "@toonflow/multi-tenant-experts";
+import type { SkillExpert } from "@toonflow/multi-tenant-experts";
 import type { SourceMapping } from "@toonflow/multi-tenant-source-mapping/config";
+import { openDatabase, readDataSourceStatus } from "@toonflow/multi-tenant-db";
 import conf from "@/utils/conf";
 import { assertAppRequest } from "@/utils/mcp/control";
 import { isMobileLinkRequest } from "@/utils/mobileLink";
-import { changeMultiTenantEnabled } from "./runtime";
-import { isEnabled } from "./mode";
+import { changeMultiTenantEnabled, requestIdentity } from "./runtime";
+import { creationPort, isEnabled } from "./mode";
+import { modelGateway } from "./gateway";
+import { billingAccess, multiTenantBilling } from "./billing";
+import { assertUserRequest } from "./requestGuard";
 
 export { startMultiTenantRuntime, stopMultiTenantRuntime } from "./runtime";
 export { creationPort, isEnabled } from "./mode";
@@ -18,12 +24,35 @@ export { requestIdentity } from "./runtime";
 export { currentIdentity } from "./context";
 export { modelGateway, requireDirectModelAccess } from "./gateway";
 export { userSettings } from "./settings";
-export { getModelRouting, getAvailableModels, saveModelRouting, configureModelCloud, getModelProviders, saveModelProviders, inspectModelProvider, getUserBilling, creditUserBalance, releaseUserReservation, readOwnBalance } from "./management";
+export {
+  getModelRouting, getAvailableModels, saveModelRouting, configureModelCloud, getModelProviders, saveModelProviders,
+  inspectModelProvider, getUserBilling, creditUserBalance, releaseUserReservation, readOwnBalance, getPointsConfig,
+  savePointsConfig, purchaseUserPoints, createRedemptionCodes, listRedemptionCodes, revokeRedemptionCodes, redeemUserCode,
+  getCommercialOverview, getUserProjectCost, queryAdminLedger, exportAdminLedgerCsv, listAudits, listOrganizations, createOrganization,
+  updateOrganization, getOrganizationDetail, saveOrgMember, removeOrgMember, purchaseOrgPoints, releaseOrgReservation,
+  requireOrgAdmin, getOrgAdminOverview, getOrgMembers, createOrgMember, saveOrgMemberAsAdmin, removeOrgMemberAsAdmin,
+  resetOrgMemberPassword, redeemOrgCode, queryOrgLedger, exportOrgLedgerCsv, getUserLedger, leaveOrganization,
+} from "./management";
 
 const control = createMultiTenant(dirname(conf.path));
 const sourceMapping = createSourceMapping(dirname(conf.path));
+const skillExperts = createSkillExperts(dirname(conf.path));
 let setupQueue = Promise.resolve();
 const hostClients = new WeakMap<Application, { secretHash: string; token: string }>();
+const userSessionCookie = "toonflowUserSession";
+const legacyUserSessionCookie = "toonflowWebSession";
+
+export function readCreationPublicUrl() {
+  const value = process.env.TOONFLOW_CREATION_PUBLIC_URL?.trim() ?? "";
+  if (!value || !URL.canParse(value)) return "";
+  try {
+    const url = new URL(value);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return "";
+    return url.origin;
+  } catch {
+    return "";
+  }
+}
 
 function digest(value: string) { return createHash("sha256").update(value).digest("hex"); }
 function sameSecret(value: string, hash: string) {
@@ -38,14 +67,9 @@ function cookie(req: Request, name: string) {
 function cookieOptions(req: Request, path: string) {
   return { httpOnly: true, sameSite: "strict" as const, secure: req.secure || (req.get("origin") ?? req.get("referer"))?.startsWith("https://") === true, path };
 }
-function assertUserRequest(req: Request) {
-  if (!isEnabled()) throw Object.assign(new Error("多租户尚未开启"), { status: 403 });
-  if (!req.res?.locals.multiTenantWeb) return assertAppRequest(req);
-  let source: URL | undefined;
-  try { source = new URL(req.get("origin") ?? req.get("referer") ?? ""); } catch { /* 来源无效时统一拒绝。 */ }
-  if (!source || !["http:", "https:"].includes(source.protocol) || source.host !== req.get("host") || req.get("x-toonflow-workspace") !== "1") {
-    throw Object.assign(new Error("只允许 hjtv 页面访问账号接口"), { status: 403 });
-  }
+function setUserSessionCookie(req: Request, res: Response, token: string) {
+  res.cookie(userSessionCookie, token, { ...cookieOptions(req, "/"), maxAge: 8 * 60 * 60 * 1000 });
+  res.clearCookie(legacyUserSessionCookie, cookieOptions(req, "/"));
 }
 function assertControlRequest(req: Request) {
   if (req.res?.locals.multiTenantWeb) throw Object.assign(new Error("创作入口不能访问主机管理接口"), { status: 403 });
@@ -120,11 +144,18 @@ export async function login(req: Request, res: Response, userName: string, passw
   return { token, enabled: isEnabled() };
 }
 
-export async function authorize(req: Request) {
+export async function authorize(req: Request): Promise<AuthIdentity> {
   assertControlRequest(req);
-  if (authenticateHost(req)) return;
+  if (authenticateHost(req)) {
+    const identity = await accessControl(() => control.getAdminIdentity());
+    if (!identity) throw Object.assign(new Error("请先登录 hjtv"), { status: 401 });
+    return identity;
+  }
   const value = req.get("authorization") ?? "";
   await accessControl(() => control.authorize(value.startsWith("Bearer ") ? value.slice(7) : cookie(req, "toonflowAdminSession")));
+  const identity = await accessControl(() => control.getAdminIdentity());
+  if (!identity) throw Object.assign(new Error("请先登录 hjtv"), { status: 401 });
+  return identity;
 }
 
 export async function logout(req: Request, res: Response) {
@@ -140,7 +171,8 @@ export async function logout(req: Request, res: Response) {
 
 export async function authenticateWeb(req: Request): Promise<AuthIdentity | null> {
   if (!isEnabled()) return null;
-  return accessControl(() => control.authenticateWeb(cookie(req, "toonflowWebSession")));
+  const token = cookie(req, userSessionCookie) || cookie(req, legacyUserSessionCookie);
+  return accessControl(() => control.authenticateWeb(token));
 }
 
 export async function userSession(req: Request) {
@@ -159,20 +191,53 @@ export async function userSession(req: Request) {
       if ((error as { status?: number }).status !== 401) throw error;
     }
   }
-  return { user, publicWeb, enabled: isEnabled(), host, registrationEnabled: await accessControl(() => control.getRegistrationEnabled()) };
+  let sessionUser: (AuthIdentity & {
+    organization?: { orgId: string; name: string; code: string; role: "owner" | "admin" | "member"; disabled: boolean } | null;
+  }) | null = user;
+  if (user?.role === "user") {
+    const access = await billingAccess(() => multiTenantBilling.getOrganizationAccess(user.id)).catch(() => null);
+    sessionUser = {
+      ...user,
+      organization: access ? {
+        orgId: access.organization.id,
+        name: access.organization.name,
+        code: access.organization.code,
+        role: access.member.role,
+        disabled: access.organization.disabled,
+      } : null,
+    };
+  }
+  return {
+    user: sessionUser, publicWeb, enabled: isEnabled(), host,
+    creationPort: creationPort, creationPublicUrl: readCreationPublicUrl(),
+    registrationEnabled: await accessControl(() => control.getRegistrationEnabled()),
+  };
 }
 
 export async function registerUser(req: Request, res: Response, userName: string, password: string) {
   assertUserRequest(req);
   const result = await accessControl(() => control.register(userName, password));
-  res.cookie("toonflowWebSession", result.token, { ...cookieOptions(req, "/"), maxAge: 8 * 60 * 60 * 1000 });
+  try {
+    await modelGateway.grantWelcomePoints(result.user.id);
+  } catch (error) {
+    console.warn("新用户体验积分赠送失败", error);
+  }
+  setUserSessionCookie(req, res, result.token);
   return { user: result.user };
 }
 
 export async function loginUser(req: Request, res: Response, userName: string, password: string) {
   assertUserRequest(req);
   const result = await accessControl(() => control.loginWeb(userName, password));
-  res.cookie("toonflowWebSession", result.token, { ...cookieOptions(req, "/"), maxAge: 8 * 60 * 60 * 1000 });
+  setUserSessionCookie(req, res, result.token);
+  try {
+    const user = await findManagedUserByName(result.user.userName);
+    if (user?.id === result.user.id && user.createdAt > 0 && user.createdAt >= Date.now() - 24 * 60 * 60 * 1000) {
+      await modelGateway.grantWelcomePoints(user.id);
+    }
+  } catch (error) {
+    console.warn("新用户登录积分补偿失败", error);
+  }
   return { user: result.user };
 }
 
@@ -184,15 +249,26 @@ export async function loginHostWeb(req: Request, res: Response) {
     throw Object.assign(new Error("主机身份验证失败"), { status: 403 });
   }
   const result = await accessControl(() => control.loginHostWeb());
-  res.cookie("toonflowWebSession", result.token, { ...cookieOptions(req, "/"), maxAge: 8 * 60 * 60 * 1000 });
+  setUserSessionCookie(req, res, result.token);
   return { user: result.user };
 }
 
 export async function logoutUser(req: Request, res: Response) {
   assertUserRequest(req);
-  await accessControl(() => control.logoutWeb(cookie(req, "toonflowWebSession")));
-  res.clearCookie("toonflowWebSession", cookieOptions(req, "/"));
+  const token = cookie(req, userSessionCookie) || cookie(req, legacyUserSessionCookie);
+  await accessControl(() => control.logoutWeb(token));
+  res.clearCookie(userSessionCookie, cookieOptions(req, "/"));
+  res.clearCookie(legacyUserSessionCookie, cookieOptions(req, "/"));
   return { user: null };
+}
+
+export async function changeUserPassword(req: Request, res: Response, currentPassword: string, newPassword: string) {
+  assertUserRequest(req);
+  const user = requestIdentity(req);
+  if (!user || user.role !== "user") throw Object.assign(new Error("只有普通账号可以修改密码"), { status: 403 });
+  const result = await accessControl(() => control.changeUserPassword(user.id, currentPassword, newPassword));
+  setUserSessionCookie(req, res, result.token);
+  return { updated: true as const };
 }
 
 export async function readUserSettings(userId: string) {
@@ -209,42 +285,127 @@ export async function listUsers(req: Request, query: ListUserOptions) {
 }
 
 export async function createUser(req: Request, userName: string, password: string) {
-  await authorize(req);
-  return accessControl(() => control.createUser(userName, password));
+  const actor = await authorize(req);
+  const user = await createManagedAccount(userName, password);
+  await modelGateway.recordAudit({
+    actorId: actor.id, action: "user.create", targetType: "user", targetId: user.id,
+    summary: `新增普通账号 ${user.userName}`, details: { userName: user.userName },
+  });
+  return user;
 }
 
 export async function setUserDisabled(req: Request, id: string, disabled: boolean) {
-  await authorize(req);
-  return accessControl(() => control.setUserDisabled(id, disabled));
+  const actor = await authorize(req);
+  await accessControl(() => control.setUserDisabled(id, disabled));
+  await modelGateway.recordAudit({
+    actorId: actor.id, action: disabled ? "user.disabled" : "user.enabled", targetType: "user", targetId: id,
+    summary: disabled ? "禁用普通账号" : "启用普通账号", details: { disabled },
+  });
 }
 
 export async function resetUserPassword(req: Request, id: string, password: string) {
-  await authorize(req);
-  return accessControl(() => control.resetUserPassword(id, password));
+  const actor = await authorize(req);
+  await resetManagedUserPassword(id, password);
+  await modelGateway.recordAudit({
+    actorId: actor.id, action: "user.resetPassword", targetType: "user", targetId: id,
+    summary: "重置普通账号密码", details: {},
+  });
+}
+
+export function createManagedAccount(userName: string, password: string): Promise<ManagedUser> {
+  return accessControl(() => control.createUser(userName, password));
+}
+
+export function findManagedUserByName(userName: string): Promise<ManagedUser | undefined> {
+  return accessControl(() => control.findManagedUserByName(userName));
+}
+
+export function getManagedUser(id: string): Promise<ManagedUser | undefined> {
+  return accessControl(() => control.getManagedUser(id));
+}
+
+export async function resetManagedUserPassword(id: string, password: string) {
+  await accessControl(() => control.resetUserPassword(id, password));
+}
+
+export async function bootstrapMultiTenantFromEnv(app: Application) {
+  void app;
+  const userName = process.env.TOONFLOW_INITIAL_ADMIN_USER?.trim() ?? "";
+  const password = process.env.TOONFLOW_INITIAL_ADMIN_PASSWORD ?? "";
+  if (!userName || !password) return;
+  try {
+    if (await accessControl(() => control.isConfigured())) {
+      console.info("检测到已存在超级管理员，跳过环境变量初始引导");
+      return;
+    }
+    await accessControl(() => control.setup(userName, password));
+    const autoEnable = ["1", "true"].includes((process.env.TOONFLOW_AUTO_ENABLE_MULTI_TENANT ?? "").trim().toLowerCase());
+    if (autoEnable && !isEnabled()) conf.set("settings.multiTenantEnabled", true);
+    console.info("环境变量初始超级管理员引导完成");
+  } catch (error) {
+    if ((error as { status?: number }).status === 409 && await accessControl(() => control.isConfigured()).catch(() => false)) {
+      console.info("检测到已存在超级管理员，跳过环境变量初始引导");
+      return;
+    }
+    console.warn("环境变量初始超级管理员引导失败，请检查账号格式、密码长度与数据源状态");
+  }
+}
+
+async function pingDataSource(directory: string) {
+  const database = await openDatabase(directory, false);
+  if (!database) return false;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      database.ping(),
+      new Promise<false>(resolve => {
+        timeout = setTimeout(() => resolve(false), 2500);
+      }),
+    ]);
+  } finally {
+    if (timeout !== undefined) clearTimeout(timeout);
+  }
 }
 
 export async function state(req: Request) {
   await authorize(req);
+  const directory = dirname(conf.path);
+  const ds = await readDataSourceStatus(directory);
+  const connected = ds.configured
+    ? await accessControl(() => pingDataSource(directory)).catch(() => false)
+    : false;
   const value = conf.get("settings", {}).ui;
   const ui = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
   return {
     enabled: isEnabled(),
     registrationEnabled: await accessControl(() => control.getRegistrationEnabled()),
     user: await accessControl(() => control.getAdminIdentity()),
+    creationPort: creationPort,
+    creationPublicUrl: readCreationPublicUrl(),
     ui: Object.fromEntries(["theme", "language", "primaryColor", "fontScale", "radius"]
       .filter(key => Object.hasOwn(ui, key)).map(key => [key, ui[key]])),
+    dataSource: { ...ds, connected },
   };
 }
 
 export async function setEnabled(req: Request, enabled: boolean) {
-  await authorize(req);
+  const actor = await authorize(req);
   await changeMultiTenantEnabled(req.app, enabled, () => conf.set("settings.multiTenantEnabled", enabled), req.res);
+  await modelGateway.recordAudit({
+    actorId: actor.id, action: "service.enabled", targetType: "service", targetId: "multiTenant",
+    summary: enabled ? "开启多租户服务" : "关闭多租户服务", details: { enabled },
+  });
   return { enabled: isEnabled() };
 }
 
 export async function setRegistrationEnabled(req: Request, registrationEnabled: boolean) {
-  await authorize(req);
-  return { registrationEnabled: await accessControl(() => control.setRegistrationEnabled(registrationEnabled)) };
+  const actor = await authorize(req);
+  const result = { registrationEnabled: await accessControl(() => control.setRegistrationEnabled(registrationEnabled)) };
+  await modelGateway.recordAudit({
+    actorId: actor.id, action: "service.registration", targetType: "service", targetId: "registration",
+    summary: registrationEnabled ? "开启创作端注册" : "关闭创作端注册", details: { registrationEnabled },
+  });
+  return result;
 }
 
 export async function readSourceMapping(req: Request) {
@@ -255,4 +416,18 @@ export async function readSourceMapping(req: Request) {
 export async function saveSourceMapping(req: Request, mappings: SourceMapping, expectedRevision: number) {
   await authorize(req);
   return accessControl(() => sourceMapping.save(mappings, expectedRevision));
+}
+export async function readSkillExpertsInternal() { return accessControl(() => skillExperts.read()); }
+export async function readSkillExperts(req: Request) { await authorize(req); return accessControl(() => skillExperts.read()); }
+export async function saveSkillExperts(req: Request, items: SkillExpert[], expectedRevision: number) {
+  const actor = await authorize(req);
+  const result = await accessControl(() => skillExperts.save(items, expectedRevision));
+  await modelGateway.recordAudit({
+    actorId: actor.id, action: "experts.save", targetType: "skillExperts", targetId: "global",
+    summary: `保存 ${items.length} 个技能专家`, details: { revision: result.revision },
+  });
+  return result;
+}
+export async function saveSkillExpertsStandalone(items: SkillExpert[], expectedRevision: number) {
+  return accessControl(() => skillExperts.save(items, expectedRevision, { requireAdmin: false }));
 }

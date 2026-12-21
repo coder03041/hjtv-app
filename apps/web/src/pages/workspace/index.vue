@@ -28,7 +28,7 @@
         :fileAction="performFileAction"
         :saveNode="saveDocumentNode" />
     </keep-alive>
-    <workspaceMenu class="workspaceMenu" @openSettings="settingsVisible = true" />
+    <workspaceMenu class="workspaceMenu" @openSettings="settingsVisible = true" @openAccount="settingsDialog?.openPanel('account')" />
     <div class="workspaceTools">
       <el-segmented :modelValue="activePanel" class="panelSwitcher" :options="panelOptions" size="small" aria-label="切换面板" @change="switchPanel">
         <template #default="{ item }">
@@ -69,6 +69,7 @@
     </div>
     <floatingAgent v-model="agentVisible" :inert="workspaceStore.projectLoadingVisible" @resize="agentWidth = $event" />
     <settings ref="settingsDialog" v-model="settingsVisible" />
+    <insufficientPointsDialog v-if="publicWeb && currentUser?.role === 'user'" @openAccount="settingsDialog?.openPanel('account')" />
     <modelInstallDialog ref="modelInstaller" />
   </main>
 </template>
@@ -81,9 +82,11 @@ import axios from "axios";
 import { IconVector, IconFileText } from "@tabler/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import settings from "@/components/settings/index.vue";
+import insufficientPointsDialog from "@/components/insufficientPointsDialog.vue";
 import modelInstallDialog from "@/components/settings/panels/pluginMarket/modelInstallDialog.vue";
 import modelLoginGuide from "@/components/modelLoginGuide.vue";
 import { generalSettings, multiTenantEnabled, toonflowAccountToken } from "@/stores/settings";
+import { currentUser, publicWeb } from "@/stores/multiTenant";
 import { canvasLayouts } from "@/lib/canvasLayouts";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { registerWorkspaceControl, waitForControlValue } from "@/lib/mcpControl";

@@ -578,11 +578,11 @@ defineExpose({ getDraft, clearDraft, clearCommandText, fillPrompt, fillQueuedMes
   .messageInput {
     --chat-text: var(--el-text-color-primary);
     --chat-text-placeholder: var(--el-text-color-placeholder);
-    --chat-rect-padding: 12px;
+    --chat-rect-padding: 14px;
     --chat-mention-text: var(--el-color-primary);
     position: relative;
     flex-shrink: 0;
-    margin: 0 12px 8px;
+    margin: 0 12px 10px;
     border: 1px solid var(--el-border-color-light);
     border-radius: calc(var(--ui-radius) * 2.75);
     background: var(--el-bg-color);
@@ -606,6 +606,8 @@ defineExpose({ getDraft, clearDraft, clearCommandText, fillPrompt, fillQueuedMes
         user-select: none;
       }
     }
+
+    .el-button + .el-button { margin-left: 0; }
 
     .senderInput {
       position: relative;
@@ -749,8 +751,8 @@ defineExpose({ getDraft, clearDraft, clearCommandText, fillPrompt, fillQueuedMes
       display: flex;
       justify-content: flex-end;
       align-items: center;
-      gap: 4px;
-      padding: 2px 8px 6px;
+      gap: 6px;
+      padding: 4px 10px 8px;
 
       > .el-button {
         margin-left: 0;
@@ -759,12 +761,17 @@ defineExpose({ getDraft, clearDraft, clearCommandText, fillPrompt, fillQueuedMes
       .modelPopover {
         flex: 1;
         margin-right: auto;
+
+        .modelButton {
+          height: 30px;
+          padding: 0 8px;
+        }
       }
 
       .planButton {
         flex: none;
-        height: 23px;
-        padding: 0 6px;
+        height: 26px;
+        padding: 0 8px;
         border-radius: var(--el-border-radius-small);
         background: var(--el-color-warning-light-9);
         color: var(--el-text-color-regular);
@@ -784,9 +791,10 @@ defineExpose({ getDraft, clearDraft, clearCommandText, fillPrompt, fillQueuedMes
       }
 
       .voiceButton {
-        width: 28px;
-        height: 28px;
+        width: 32px;
+        height: 32px;
         flex-shrink: 0;
+        margin: 0;
         padding: 0;
         color: var(--el-text-color-secondary);
 
@@ -798,9 +806,10 @@ defineExpose({ getDraft, clearDraft, clearCommandText, fillPrompt, fillQueuedMes
       }
 
       .stopButton {
-        width: 28px;
-        height: 28px;
+        width: 32px;
+        height: 32px;
         flex-shrink: 0;
+        margin: 0;
         padding: 0;
         color: var(--el-text-color-regular);
       }
@@ -811,6 +820,7 @@ defineExpose({ getDraft, clearDraft, clearCommandText, fillPrompt, fillQueuedMes
         flex-shrink: 0;
         margin: 0;
         border: none;
+        border-radius: calc(var(--ui-radius) * 2);
       }
     }
   }

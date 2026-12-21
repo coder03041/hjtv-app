@@ -3,18 +3,18 @@ import { z } from "zod";
 export const modelAmountSchema = z.string().regex(/^(?:0|[1-9]\d{0,9})(?:\.\d{1,6})?$/).pipe(z.string()
   .refine(value => BigInt(value.split(".")[0]!) < 1000000000n
     || BigInt(value.split(".")[0]!) === 1000000000n && /^0*$/.test(value.split(".")[1] ?? ""), "模型价格不能超过 1000000000"));
-const currencySchema = z.enum(["CNY", "USD"]);
+export const saleCurrencySchema = z.enum(["POINTS", "CNY", "USD"]);
 const publicModelIdMessage = "对外模型 ID 须为 1 到 128 个字符，以字母或数字开头，仅支持字母、数字、点、下划线、冒号和短横线";
 export const publicModelIdSchema = z.string().trim().min(1, publicModelIdMessage).max(128, publicModelIdMessage)
   .regex(/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/, publicModelIdMessage);
 
 export const modelPriceSchema = z.discriminatedUnion("mode", [
   z.strictObject({
-    mode: z.literal("perMillionTokens"), currency: currencySchema,
+    mode: z.literal("perMillionTokens"), currency: saleCurrencySchema,
     input: modelAmountSchema, output: modelAmountSchema, cacheRead: modelAmountSchema, cacheWrite: modelAmountSchema,
   }),
-  z.strictObject({ mode: z.literal("perRequest"), currency: currencySchema, amount: modelAmountSchema }),
-  z.strictObject({ mode: z.literal("perSecond"), currency: currencySchema, amount: modelAmountSchema }),
+  z.strictObject({ mode: z.literal("perRequest"), currency: saleCurrencySchema, amount: modelAmountSchema }),
+  z.strictObject({ mode: z.literal("perSecond"), currency: saleCurrencySchema, amount: modelAmountSchema }),
 ]);
 
 export const modelRouteSchema = z.strictObject({
@@ -31,7 +31,9 @@ export const modelRouteSchema = z.strictObject({
 }).refine(route => [route.salePrice, route.costPrice].filter(price => price !== null).every(price =>
   route.type === "text" ? price.mode === "perMillionTokens"
     : route.type === "video" ? price.mode !== "perMillionTokens" : price.mode === "perRequest"),
-"文本模型须按百万 Token 计价，图片与音频须按次计价，视频可按次或按秒计价");
+"文本模型须按百万 Token 计价，图片与音频须按次计价，视频可按次或按秒计价")
+  .refine(route => route.costPrice === null || route.costPrice.currency !== "POINTS",
+    "上游成本币种仅支持 CNY 或 USD");
 
 export const modelRoutesSchema = z.array(modelRouteSchema).max(500)
   .refine(routes => new Set(routes.map(route => route.id)).size === routes.length, "模型路由 ID 不能重复")

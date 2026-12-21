@@ -18,6 +18,27 @@ toolWindow.toonflowToolHost = { vue: vueRuntime, elementPlus: elementPlusRuntime
 const componentLoads = new Map<string, { pending: Promise<Record<string, Component>>; components: Map<string, Component> }>();
 let rendererRequest: Promise<ToolRenderer[]> | undefined;
 
+function loadToolScript(url: string) {
+  return new Promise<void>((resolve, reject) => {
+    let attempts = 0;
+    const load = () => {
+      const script = document.createElement("script");
+      script.src = url;
+      script.onload = () => { script.remove(); resolve(); };
+      script.onerror = () => {
+        script.remove();
+        if (attempts++ < 1) {
+          window.setTimeout(load, 250);
+          return;
+        }
+        reject(new Error("工具界面脚本加载失败"));
+      };
+      document.head.append(script);
+    };
+    load();
+  });
+}
+
 export function getCachedToolComponent(toolName: string): Component | undefined {
   // ACT: 仅同步复用组件定义；调用方仍异步复核启用状态与版本，不保留组件实例。
   for (const load of componentLoads.values()) {
@@ -51,16 +72,11 @@ export async function loadToolComponent(toolName: string): Promise<Component | u
   let load = componentLoads.get(renderer.url);
   if (!load) {
     const pending = new Promise<Record<string, Component>>((resolve, reject) => {
-      const script = document.createElement("script");
-      script.src = renderer.url;
-      script.onload = () => {
-        script.remove();
+      loadToolScript(renderer.url).then(() => {
         const components = toolWindow.toonflowToolViews?.[renderer.name];
         if (!components || typeof components !== "object") reject(new Error(`工具包未导出界面：${renderer.name}`));
         else resolve(components);
-      };
-      script.onerror = () => { script.remove(); reject(new Error("工具界面脚本加载失败")); };
-      document.head.append(script);
+      }, reject);
     }).catch(error => {
       if (componentLoads.get(renderer.url)?.pending === pending) componentLoads.delete(renderer.url);
       throw error;

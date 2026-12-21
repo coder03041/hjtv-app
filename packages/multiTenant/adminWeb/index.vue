@@ -43,16 +43,57 @@
           </button>
         </div>
         <nav class="sidebarNav" :aria-label="translate('后台导航')">
-          <router-link class="sidebarItem" :class="{ active: route.name === 'multiTenantOverview' }" :to="{ name: 'multiTenantOverview' }" :title="translate('总览')" :aria-label="translate('总览')">
-            <icon-layout-dashboard :size="20" aria-hidden="true" />
-            <span class="sidebarText">{{ translate("总览") }}</span>
-          </router-link>
-          <router-link class="sidebarItem" :class="{ active: route.name === 'multiTenantUsers' }" :to="{ name: 'multiTenantUsers' }" :title="translate('用户管理')" :aria-label="translate('用户管理')">
-            <icon-users-group :size="20" aria-hidden="true" />
-            <span class="sidebarText">{{ translate("用户管理") }}</span>
-          </router-link>
           <div class="navGroup">
-            <p class="groupTitle">{{ translate("模型服务") }}</p>
+            <p class="groupTitle">{{ translate("核心经营") }}</p>
+            <router-link class="sidebarItem" :class="{ active: route.name === 'multiTenantOverview' }" :to="{ name: 'multiTenantOverview' }" :title="translate('总览')" :aria-label="translate('总览')">
+              <icon-layout-dashboard :size="20" aria-hidden="true" />
+              <span class="sidebarText">{{ translate("总览") }}</span>
+            </router-link>
+            <router-link class="sidebarItem" :class="{ active: route.name === 'multiTenantUsers' }" :to="{ name: 'multiTenantUsers' }" :title="translate('用户管理')" :aria-label="translate('用户管理')">
+              <icon-users-group :size="20" aria-hidden="true" />
+              <span class="sidebarText">{{ translate("用户管理") }}</span>
+            </router-link>
+            <router-link class="sidebarItem" :class="{ active: route.name === 'multiTenantOrganizations' }" :to="{ name: 'multiTenantOrganizations' }" :title="translate('企业组织')" :aria-label="translate('企业组织')">
+              <icon-building :size="20" aria-hidden="true" />
+              <span class="sidebarText">{{ translate("企业组织") }}</span>
+            </router-link>
+          </div>
+          <div class="navGroup">
+            <p class="groupTitle">{{ translate("计费与财务") }}</p>
+            <router-link class="sidebarItem" :class="{ active: route.name === 'multiTenantPointsConfig' }" :to="{ name: 'multiTenantPointsConfig' }" :title="translate('积分规则')" :aria-label="translate('积分规则')">
+              <icon-ticket :size="20" aria-hidden="true" />
+              <span class="sidebarText">{{ translate("积分规则") }}</span>
+            </router-link>
+            <router-link class="sidebarItem" :class="{ active: route.name === 'multiTenantPrices' }" :to="{ name: 'multiTenantPrices' }" :title="translate('价格配置')" :aria-label="translate('价格配置')">
+              <icon-coins :size="20" aria-hidden="true" />
+              <span class="sidebarText">{{ translate("价格配置") }}</span>
+            </router-link>
+            <router-link class="sidebarItem" :class="{ active: route.name === 'multiTenantRedemptionCodes' }" :to="{ name: 'multiTenantRedemptionCodes' }" :title="translate('兑换码管理')" :aria-label="translate('兑换码管理')">
+              <icon-gift :size="20" aria-hidden="true" />
+              <span class="sidebarText">{{ translate("兑换码管理") }}</span>
+            </router-link>
+            <router-link class="sidebarItem" :class="{ active: route.name === 'multiTenantFinance' }" :to="{ name: 'multiTenantFinance' }" :title="translate('财务对账')" :aria-label="translate('财务对账')">
+              <icon-receipt-2 :size="20" aria-hidden="true" />
+              <span class="sidebarText">{{ translate("财务对账") }}</span>
+            </router-link>
+          </div>
+          <div class="navGroup">
+            <p class="groupTitle">{{ translate("创作与扩展") }}</p>
+            <router-link class="sidebarItem" :class="{ active: route.name === 'multiTenantExperts' }" :to="{ name: 'multiTenantExperts' }" :title="translate('技能专家')" :aria-label="translate('技能专家')">
+              <icon-sparkles :size="20" aria-hidden="true" />
+              <span class="sidebarText">{{ translate("技能专家") }}</span>
+            </router-link>
+            <router-link class="sidebarItem" :class="{ active: route.name === 'multiTenantSkills' }" :to="{ name: 'multiTenantSkills' }" :title="translate('技能管理')" :aria-label="translate('技能管理')">
+              <icon-book-2 :size="20" aria-hidden="true" />
+              <span class="sidebarText">{{ translate("技能管理") }}</span>
+            </router-link>
+            <router-link class="sidebarItem" :class="{ active: route.name === 'multiTenantPluginMarket' }" :to="{ name: 'multiTenantPluginMarket' }" :title="translate('私有插件广场')" :aria-label="translate('私有插件广场')">
+              <icon-packages :size="20" aria-hidden="true" />
+              <span class="sidebarText">{{ translate("私有插件广场") }}</span>
+            </router-link>
+          </div>
+          <div class="navGroup">
+            <p class="groupTitle">{{ translate("系统与模型") }}</p>
             <router-link class="sidebarItem" :class="{ active: route.name === 'multiTenantProviders' }" :to="{ name: 'multiTenantProviders' }" :title="translate('供应商管理')" :aria-label="translate('供应商管理')">
               <icon-plug-connected :size="20" aria-hidden="true" />
               <span class="sidebarText">{{ translate("供应商管理") }}</span>
@@ -61,13 +102,6 @@
               <icon-route :size="20" aria-hidden="true" />
               <span class="sidebarText">{{ translate("模型路由") }}</span>
             </router-link>
-            <router-link class="sidebarItem" :class="{ active: route.name === 'multiTenantPrices' }" :to="{ name: 'multiTenantPrices' }" :title="translate('价格配置')" :aria-label="translate('价格配置')">
-              <icon-coins :size="20" aria-hidden="true" />
-              <span class="sidebarText">{{ translate("价格配置") }}</span>
-            </router-link>
-          </div>
-          <div class="navGroup">
-            <p class="groupTitle">{{ translate("平台设置") }}</p>
             <router-link class="sidebarItem" :class="{ active: route.name === 'multiTenantConfiguration' }" :to="{ name: 'multiTenantConfiguration' }" :title="translate('系统配置')" :aria-label="translate('系统配置')">
               <icon-settings :size="20" aria-hidden="true" />
               <span class="sidebarText">{{ translate("系统配置") }}</span>
@@ -78,27 +112,33 @@
             </router-link>
           </div>
         </nav>
-        <div class="sidebarFooter" :title="accountName || userName || translate('超级管理员')">
-          <span class="accountIcon"><icon-user-shield :size="20" aria-hidden="true" /></span>
-          <div class="accountInfo">
-            <span v-if="accountName || userName" class="accountName">{{ accountName || userName }}</span>
-            <span class="accountRole">{{ translate("超级管理员") }}</span>
+        <div class="sidebarFooter">
+          <div class="accountSummary" :title="accountName || userName || translate('超级管理员')">
+            <span class="accountIcon"><icon-user-shield :size="20" aria-hidden="true" /></span>
+            <div class="accountInfo">
+              <span v-if="accountName || userName" class="accountName">{{ accountName || userName }}</span>
+              <span class="accountRole">{{ translate("超级管理员") }}</span>
+            </div>
           </div>
+          <button class="logoutButton" type="button" :title="translate('退出登录')" :aria-label="translate('退出登录')" :disabled="loggingOut" @click="logout">
+            <icon-logout :size="18" aria-hidden="true" />
+            <span class="logoutText">{{ translate("退出登录") }}</span>
+          </button>
         </div>
       </aside>
       <div class="workspace">
         <header class="workspaceHeader">
           <div class="titleGroup">
-            <span class="pageTitle">{{ pageTitle }}</span>
+            <span class="workspaceContext">{{ translate("超管后台") }}</span>
             <span class="statusBadge" :class="{ enabled }" role="status"><span class="statusDot" aria-hidden="true" />{{ enabled ? translate("已开启") : translate("未开启") }}</span>
           </div>
-          <el-button class="creationButton" type="primary" :icon="IconExternalLink" :disabled="!enabled || saving" @click="emit('back')">{{ translate("打开创作 Web") }}</el-button>
+          <el-button class="creationButton" :icon="IconExternalLink" :disabled="!enabled || saving" @click="emit('back')">{{ translate("打开创作 Web") }}</el-button>
         </header>
         <main class="pageContent">
           <div class="contentInner">
             <el-alert v-if="requestError" class="requestError" :title="requestError" type="error" :closable="false" showIcon />
             <router-view v-slot="{ Component: currentComponent }">
-              <component :is="currentComponent" v-bind="['multiTenantUsers', 'multiTenantSourceMapping', 'multiTenantProviders', 'multiTenantModels', 'multiTenantPrices'].includes(String(route.name)) ? { request, onSessionExpired: sessionExpired } : route.name === 'multiTenantConfiguration' ? { registrationEnabled, registrationSaving } : {}" :enabled="enabled" :saving="saving" :creationUrl="creationUrl" @changeEnabled="changeEnabled" @changeRegistration="changeRegistration" @openCreation="emit('back')" />
+              <component :is="currentComponent" v-bind="routeProps" :enabled="enabled" :saving="saving" :creationUrl="creationUrl" @changeEnabled="changeEnabled" @changeRegistration="changeRegistration" @openCreation="emit('back')" />
             </router-view>
           </div>
         </main>
@@ -111,14 +151,15 @@
 import { translate } from "@toonflow/i18n/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterLink, RouterView, useRoute } from "vue-router";
-import { IconAdjustments, IconCoins, IconExternalLink, IconLayoutDashboard, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconPlugConnected, IconRoute, IconSettings, IconUsersGroup, IconUserShield } from "@tabler/icons-vue";
-import { ElAlert, ElButton, ElForm, ElFormItem, ElInput, ElSkeleton, type InputInstance } from "element-plus";
-import type { AdminRequest } from "./types";
+import { IconAdjustments, IconBook2, IconBuilding, IconCoins, IconExternalLink, IconGift, IconLayoutDashboard, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconLogout, IconPackages, IconPlugConnected, IconReceipt2, IconRoute, IconSettings, IconSparkles, IconTicket, IconUsersGroup, IconUserShield } from "@tabler/icons-vue";
+import { ElAlert, ElButton, ElForm, ElFormItem, ElInput, ElMessageBox, ElSkeleton, type InputInstance } from "element-plus";
+import type { AdminDataSourceState, AdminRequest } from "./types";
 import "element-plus/es/components/alert/style/css";
 import "element-plus/es/components/button/style/css";
 import "element-plus/es/components/form/style/css";
 import "element-plus/es/components/form-item/style/css";
 import "element-plus/es/components/input/style/css";
+import "element-plus/es/components/message-box/style/css";
 import "element-plus/es/components/skeleton/style/css";
 
 const props = defineProps<{
@@ -130,14 +171,13 @@ const props = defineProps<{
 const emit = defineEmits<{ enabledChange: [enabled: boolean]; back: [] }>();
 const route = useRoute();
 const sidebarCollapsed = ref(false);
-const pageTitle = computed(() => {
-  if (route.name === "multiTenantUsers") return translate("用户管理");
-  if (route.name === "multiTenantConfiguration") return translate("系统配置");
-  if (route.name === "multiTenantSourceMapping") return translate("数据源映射");
-  if (route.name === "multiTenantProviders") return translate("供应商管理");
-  if (route.name === "multiTenantModels") return translate("模型路由");
-  if (route.name === "multiTenantPrices") return translate("价格配置");
-  return translate("总览");
+const routeProps = computed(() => {
+  if (["multiTenantUsers", "multiTenantOrganizations", "multiTenantExperts", "multiTenantSkills", "multiTenantPluginMarket", "multiTenantSourceMapping", "multiTenantProviders", "multiTenantModels", "multiTenantPrices", "multiTenantPointsConfig", "multiTenantRedemptionCodes", "multiTenantFinance"].includes(String(route.name))) {
+    return { request: props.request, onSessionExpired: sessionExpired };
+  }
+  if (route.name === "multiTenantConfiguration") return { dataSource: dataSource.value, registrationEnabled: registrationEnabled.value, registrationSaving: registrationSaving.value, request: props.request };
+  if (route.name === "multiTenantOverview") return { dataSource: dataSource.value, request: props.request, onSessionExpired: sessionExpired };
+  return {};
 });
 const authenticated = ref(false);
 const loading = ref(true);
@@ -145,7 +185,9 @@ const userName = ref("");
 const password = ref("");
 const enabled = ref(false);
 const registrationEnabled = ref(true);
+const dataSource = ref<AdminDataSourceState | null>(null);
 const loggingIn = ref(false);
+const loggingOut = ref(false);
 const saving = ref(false);
 const registrationSaving = ref(false);
 const userNameError = ref("");
@@ -164,10 +206,11 @@ function sessionExpired() {
 
 async function loadState() {
   try {
-    const result = await props.request<{ enabled: boolean; registrationEnabled: boolean }>({ method: "GET", url: "/api/multiTenant/state", signal: controller.signal });
+    const result = await props.request<{ enabled: boolean; registrationEnabled: boolean; dataSource?: AdminDataSourceState }>({ method: "GET", url: "/api/multiTenant/state", signal: controller.signal });
     authenticated.value = true;
     enabled.value = result.enabled;
     registrationEnabled.value = result.registrationEnabled;
+    dataSource.value = result.dataSource ?? null;
     emit("enabledChange", result.enabled);
   } catch (cause) {
     if (!controller.signal.aborted) {
@@ -226,6 +269,38 @@ async function changeEnabled(value: boolean | string | number) {
       requestError.value = cause instanceof Error ? cause.message : translate("保存多租户设置失败");
     }
   } finally { saving.value = false; }
+}
+
+async function logout() {
+  if (loggingOut.value) return;
+  try {
+    await ElMessageBox.confirm(translate("退出后需要重新登录才能继续管理多租户服务。"), translate("退出登录"), {
+      type: "warning",
+      confirmButtonText: translate("确认退出"),
+      cancelButtonText: translate("取消"),
+    });
+  } catch { return; }
+  loggingOut.value = true;
+  requestError.value = "";
+  try {
+    await props.request({ method: "POST", url: "/api/multiTenant/logout", signal: controller.signal });
+  } catch (cause) {
+    // 登录态已失效同样视为退出成功，只有服务端明确失败时才保留登录界面并提示。
+    if (!controller.signal.aborted && (cause as { status?: number } | null)?.status !== 401) {
+      requestError.value = cause instanceof Error ? cause.message : translate("退出登录失败，请重试");
+      loggingOut.value = false;
+      return;
+    }
+  }
+  if (!controller.signal.aborted) {
+    authenticated.value = false;
+    dataSource.value = null;
+    enabled.value = false;
+    userName.value = "";
+    password.value = "";
+    emit("enabledChange", false);
+  }
+  loggingOut.value = false;
 }
 
 async function changeRegistration(value: boolean | string | number) {
@@ -294,7 +369,7 @@ onBeforeUnmount(() => {
       min-width: 0;
 
       .brandLogo { width: 30px; height: 30px; object-fit: contain; .dark & { filter: brightness(1.35) contrast(1.05); } }
-      .brandName { font-size: 20px; font-weight: 600; letter-spacing: -0.5px; }
+      .brandName { font-size: 20px; font-weight: 600; }
       .brandContext { margin-inline-start: 6px; color: var(--el-text-color-regular); overflow-wrap: anywhere; }
     }
   }
@@ -336,7 +411,7 @@ onBeforeUnmount(() => {
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    padding: 20px 12px 16px;
+    padding: 22px 14px 18px;
     overflow: auto;
     border-inline-end: 1px solid var(--el-border-color-lighter);
     background: color-mix(in srgb, var(--el-bg-color) 96%, var(--el-text-color-primary));
@@ -347,8 +422,8 @@ onBeforeUnmount(() => {
       align-items: center;
       height: 32px;
       flex-shrink: 0;
-      margin-bottom: 28px;
-      padding-inline: 8px;
+      margin-bottom: 26px;
+      padding-inline: 6px;
 
       .sidebarBrand {
         display: flex;
@@ -358,7 +433,7 @@ onBeforeUnmount(() => {
         overflow: hidden;
 
         .sidebarLogo { width: 30px; height: 30px; flex-shrink: 0; object-fit: contain; .dark & { filter: brightness(1.35) contrast(1.05); } }
-        .brandName { overflow: hidden; font-size: 20px; font-weight: 600; letter-spacing: -0.5px; white-space: nowrap; }
+        .brandName { overflow: hidden; font-size: 20px; font-weight: 600; white-space: nowrap; }
       }
       .sidebarToggle {
         position: absolute;
@@ -387,10 +462,11 @@ onBeforeUnmount(() => {
       .navGroup {
         display: flex;
         flex-direction: column;
-        gap: 6px;
-        margin-top: 16px;
+        gap: 8px;
+        margin-top: 18px;
 
-        .groupTitle { margin: 0 12px 2px; color: var(--el-text-color-secondary); font-size: 12px; font-weight: 500; }
+        &:first-child { margin-top: 0; }
+        .groupTitle { margin: 0 12px 4px; color: var(--el-text-color-secondary); font-size: 12px; font-weight: 500; line-height: 1.5; letter-spacing: 0; }
       }
 
       .sidebarItem {
@@ -398,8 +474,8 @@ onBeforeUnmount(() => {
         align-items: center;
         gap: 12px;
         min-height: 44px;
-        padding: 10px 12px;
-        border-radius: var(--el-border-radius-base);
+        padding: 11px 14px;
+        border-radius: 10px;
         color: var(--el-text-color-regular);
         font-weight: 500;
         text-decoration: none;
@@ -415,11 +491,12 @@ onBeforeUnmount(() => {
       display: flex;
       align-items: center;
       flex-shrink: 0;
-      gap: 12px;
+      gap: 8px;
       margin-top: auto;
       padding: 20px 8px 0;
       border-top: 1px solid var(--el-border-color-lighter);
 
+      .accountSummary { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; }
       .accountIcon { display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 40px; color: var(--el-text-color-regular); }
       .accountInfo {
         display: flex;
@@ -428,6 +505,26 @@ onBeforeUnmount(() => {
 
         .accountName { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
         .accountRole { color: var(--el-text-color-secondary); font-size: 12px; overflow-wrap: anywhere; }
+      }
+      .logoutButton {
+        display: inline-flex;
+        flex-shrink: 0;
+        align-items: center;
+        gap: 4px;
+        min-height: 32px;
+        padding: 4px 9px;
+        border: 1px solid transparent;
+        border-radius: var(--el-border-radius-base);
+        background: transparent;
+        color: var(--el-text-color-secondary);
+        font: inherit;
+        font-size: 12px;
+        line-height: 1.5;
+        cursor: pointer;
+
+        &:hover:not(:disabled) { background: var(--el-fill-color); color: var(--el-text-color-primary); }
+        &:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
+        &:disabled { cursor: default; opacity: 0.6; }
       }
     }
   }
@@ -444,8 +541,8 @@ onBeforeUnmount(() => {
       justify-content: space-between;
       flex-shrink: 0;
       gap: 12px 24px;
-      min-height: 72px;
-      padding: 16px 32px;
+      min-height: 64px;
+      padding: 14px 32px;
       border-bottom: 1px solid var(--el-border-color-light);
       background: var(--el-bg-color);
 
@@ -456,7 +553,7 @@ onBeforeUnmount(() => {
         gap: 12px;
         min-width: 0;
 
-        .pageTitle { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+        .workspaceContext { color: var(--el-text-color-secondary); font-size: 14px; font-weight: 500; line-height: 1.5; letter-spacing: 0; overflow-wrap: anywhere; }
         .statusBadge {
           display: inline-flex;
           align-items: center;
@@ -468,6 +565,7 @@ onBeforeUnmount(() => {
           font-size: 12px;
 
           .statusDot { width: 6px; height: 6px; border-radius: 50%; background: var(--el-text-color-secondary); }
+          &:not(.enabled) .statusDot { background: var(--el-color-warning); }
           &.enabled .statusDot { background: var(--el-color-success); }
         }
       }
@@ -477,13 +575,13 @@ onBeforeUnmount(() => {
       flex: 1;
       min-width: 0;
       min-height: 0;
-      padding: 32px;
+      padding: 28px 32px 48px;
       overflow: auto;
       overscroll-behavior: contain;
 
       .contentInner {
         width: 100%;
-        max-width: 1040px;
+        max-width: 1320px;
         min-width: 0;
         margin: 0 auto;
 
@@ -515,8 +613,8 @@ onBeforeUnmount(() => {
 
         .sidebarText { display: none; }
       }
-      .sidebarNav .navGroup { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--el-border-color-lighter); .groupTitle { display: none; } }
-      .sidebarFooter { justify-content: center; padding-inline: 0; .accountInfo { display: none; } }
+      .sidebarNav .navGroup { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--el-border-color-lighter); &:first-child { margin-top: 0; padding-top: 0; border-top: 0; } .groupTitle { display: none; } }
+      .sidebarFooter { justify-content: center; padding-inline: 0; .accountSummary { display: none; } .logoutButton { padding: 6px; } .logoutText { display: none; } }
     }
   }
 
@@ -526,6 +624,8 @@ onBeforeUnmount(() => {
     .authHeader { padding-inline: 24px; .brand .brandContext { display: none; } }
     .authMain { padding: 32px 24px 48px; .loadingPanel, .loginPanel { padding: 28px 24px; } }
     .sidebar {
+      padding: 18px 10px 14px;
+
       .sidebarHeader {
         justify-content: center;
         padding: 0;
@@ -534,12 +634,12 @@ onBeforeUnmount(() => {
         .sidebarToggle { display: none; }
       }
       .sidebarNav .sidebarItem { justify-content: center; padding-inline: 12px; .sidebarText { display: none; } }
-      .sidebarNav .navGroup { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--el-border-color-lighter); .groupTitle { display: none; } }
-      .sidebarFooter { justify-content: center; padding-inline: 0; .accountInfo { display: none; } }
+      .sidebarNav .navGroup { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--el-border-color-lighter); &:first-child { margin-top: 0; padding-top: 0; border-top: 0; } .groupTitle { display: none; } }
+      .sidebarFooter { justify-content: center; padding-inline: 0; .accountSummary { display: none; } .logoutButton { padding: 6px; } .logoutText { display: none; } }
     }
     .workspace {
-      .workspaceHeader { padding: 16px 20px; }
-      .pageContent { padding: 24px 20px; }
+      .workspaceHeader { padding: 12px 16px; }
+      .pageContent { padding: 20px 16px 36px; }
     }
   }
   @media (max-width: 480px) {

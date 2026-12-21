@@ -27,3 +27,17 @@ export type ProviderInspection = {
   config: Record<string, unknown>;
   models?: MediaProviderModel[];
 };
+export type ProviderModelDiscovery = {
+  kind: ProviderKind;
+  source?: string;
+  config: Record<string, unknown>;
+};
+export type ProviderDiscoveredModel = {
+  id: string;
+  label: string;
+  type: MediaProviderModel["type"];
+  contextWindow?: number;
+  maxOutputTokens?: number;
+  likelyMedia?: boolean;
+  model?: MediaProviderModel;
+};

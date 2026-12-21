@@ -114,9 +114,23 @@ export type NodeAiTool = {
   execute(args: Record<string, unknown>, signal?: AbortSignal): unknown | Promise<unknown>;
 };
 
+function notifyInsufficientPoints(message: string, status: number) {
+  if (typeof window === "undefined" || status !== 402) return;
+  window.dispatchEvent(new CustomEvent("toonflow:insufficient-points", { detail: { message } }));
+}
+
+function notifyBalanceUpdated() {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent("toonflow:balance-updated"));
+}
+
 async function readResult<T>(response: Response): Promise<T> {
   const result = await response.json();
-  if (!response.ok || result.code !== 200) throw Object.assign(new Error(result.message || `AI 请求失败（HTTP ${response.status}），请稍后重试。`), { status: response.status });
+  if (!response.ok || result.code !== 200) {
+    const message = result.message || `AI 请求失败（HTTP ${response.status}），请稍后重试。`;
+    notifyInsufficientPoints(message, response.status);
+    throw Object.assign(new Error(message), { status: response.status });
+  }
   return result.data;
 }
 
@@ -229,6 +243,8 @@ function createMediaTasks() {
         onStatus: options.onStatus,
         finish(result) {
           cleanup();
+          // 任务进入成功或失败结算后积分可能变化，通知积分胶囊与项目成本刷新。
+          notifyBalanceUpdated();
           if (result.code === 200 && result.data) resolve(result.data);
           else reject(new Error(result.message || "媒体生成失败"));
         },

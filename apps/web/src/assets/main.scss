@@ -2,6 +2,15 @@ html:root {
   --ui-radius: 8px;
   --ui-radius-small: calc(var(--ui-radius) * 0.5);
   --ui-radius-large: calc(var(--ui-radius) * 1.5);
+  --ui-space-xs: 8px;
+  --ui-space-sm: 12px;
+  --ui-space-md: 16px;
+  --ui-space-lg: 24px;
+  --ui-space-xl: 32px;
+  --ui-space-section: 48px;
+  --ui-control-sm: 32px;
+  --ui-control-md: 36px;
+  --ui-control-lg: 42px;
   --el-border-radius-base: var(--ui-radius);
   --el-border-radius-small: var(--ui-radius-small);
   --td-radius-small: var(--ui-radius-small);
@@ -53,6 +62,20 @@ html:root {
 
   .el-dialog { --el-dialog-border-radius: var(--ui-radius-large); }
   .el-tag { --el-tag-border-radius: var(--ui-radius-small); }
+
+  :where(.el-dialog__footer) {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 10px;
+
+    .el-button + .el-button { margin-left: 0; }
+  }
+}
+
+html:root .el-dialog__footer .el-button + .el-button {
+  margin-left: 0;
 }
 
 html,

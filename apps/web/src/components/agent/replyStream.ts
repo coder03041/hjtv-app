@@ -6,7 +6,7 @@ import type { AgentMessage, AgentMessagePart } from "./types";
 export async function* readAgentEvents<T extends { type: string; message?: unknown } = AgentEvent>(response: Response, signal: AbortSignal) {
   if (!response.ok) {
     const error = await response.json().catch(() => null);
-    throw Object.assign(new Error(error?.message || `请求失败（${response.status}）`), { terminal: true });
+    throw Object.assign(new Error(error?.message || `请求失败（${response.status}）`), { terminal: true, status: response.status });
   }
   if (!response.body) throw new Error("未收到响应流");
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -25,7 +25,14 @@ export async function* readAgentEvents<T extends { type: string; message?: unkno
       for (const line of lines) {
         if (!line.trim()) continue;
         const event = JSON.parse(line) as T;
-        if (event.type === "error") throw Object.assign(new Error(typeof event.message === "string" ? event.message : "请求失败"), { terminal: true });
+        if (event.type === "error") {
+          const detail = event as { status?: number; code?: string };
+          throw Object.assign(new Error(typeof event.message === "string" ? event.message : "请求失败"), {
+            terminal: true,
+            ...(typeof detail.status === "number" ? { status: detail.status } : {}),
+            ...(typeof detail.code === "string" ? { code: detail.code } : {}),
+          });
+        }
         if (event.type === "done") return;
         yield event;
         signal.throwIfAborted();

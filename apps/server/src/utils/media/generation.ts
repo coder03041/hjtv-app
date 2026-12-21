@@ -232,7 +232,8 @@ export async function getMediaPrice(directory: string | undefined, mediaType: "i
   signal?.throwIfAborted();
   if (modelGateway.enabled()) {
     const quote = await modelGateway.quoteRequest(mediaType, request.providerId, request.modelId, request);
-    return { ...quote, price: `${quote.amount} ${quote.currency}`, tips: translateMessage("平台售价，按实际用量结算"), totalAmount: getQuoteTotal(quote.amount) };
+    const unitName = "pointsUnitName" in quote ? quote.pointsUnitName : quote.currency;
+    return { ...quote, price: `${quote.amount} ${unitName}`, tips: translateMessage("平台售价，按实际用量结算"), totalAmount: getQuoteTotal(quote.amount) };
   }
   const { provider } = await configuredProvider(request, mediaType, signal, directory);
   if (!provider.getPrice) return null;

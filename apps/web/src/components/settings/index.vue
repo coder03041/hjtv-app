@@ -22,7 +22,7 @@
         <h2 class="panelTitle">{{ activePanel.label }}</h2>
         <div class="panelContent">
           <keep-alive include="personalization">
-            <userAccount v-if="publicWeb && activePanel.id === 'account'" :request="http" :userName="currentUser?.userName ?? ''" :role="currentUser?.role" @loggedOut="loggedOut">
+            <userAccount v-if="publicWeb && activePanel.id === 'account'" :request="http" :userName="currentUser?.userName ?? ''" :role="currentUser?.role" :orgAdminAvailable="!!openOrgAdmin" @loggedOut="loggedOut" @openOrgAdmin="openOrgAdminFromAccount">
               <template #actions><providerCostSettings providerId="multiTenant" providerLabel="hjtv" /></template>
             </userAccount>
             <component
@@ -40,14 +40,14 @@
 
 <script setup lang="ts">
 import { translate } from "@toonflow/i18n/vue";
-import { computed, defineAsyncComponent, shallowRef, watch } from "vue";
+import { computed, defineAsyncComponent, inject, shallowRef, watch } from "vue";
 import userAccount from "@toonflow/multi-tenant-user-web/account";
 import providerCostSettings from "./panels/mediaModel/providerCostSettings.vue";
 import { hasDesktopUpdate } from "@/stores/desktopUpdate";
 import { multiTenantEnabled } from "@/stores/settings";
 import { currentUser, publicWeb } from "@/stores/multiTenant";
 import http from "@/lib/http";
-import { isMobile } from "@/lib/platform";
+import { actualPlatform, isMobile } from "@/lib/platform";
 import {
   IconSettings,
   IconPhotoVideo,
@@ -60,6 +60,7 @@ import {
   IconDevices,
   IconUserCircle,
   IconUsersGroup,
+  IconSparkles,
 } from "@tabler/icons-vue";
 
 const allSettingsPanels = [
@@ -92,17 +93,25 @@ const allSettingsPanels = [
     component: defineAsyncComponent(() => import("./panels/personalization/index.vue")),
   },
   { id: "developer", label: "开发者选项", icon: IconCode, component: defineAsyncComponent(() => import("./panels/developer/index.vue")) },
-  { id: "multiTenant", label: "多租户能力", icon: IconUsersGroup, component: defineAsyncComponent(() => import("./panels/multiTenant/developmentNotice.vue")) },
+  { id: "experts", label: "技能专家", icon: IconSparkles, component: defineAsyncComponent(() => import("./panels/experts/index.vue")) },
+  { id: "multiTenant", label: "多租户能力", icon: IconUsersGroup, component: defineAsyncComponent(() => import("./panels/multiTenant/index.vue")) },
   { id: "about", label: "关于", icon: IconInfoCircle, component: defineAsyncComponent(() => import("./panels/about/index.vue")) },
 ];
 const publicAccountPanel = { ...allSettingsPanels[0]!, get label() { return translate("账号"); } };
 const settingsPanels = computed(() => allSettingsPanels.filter(item => {
-  if (publicWeb.value && currentUser.value?.role === "user") return ["account", "general", "about"].includes(item.id);
+  if (publicWeb.value && currentUser.value?.role === "user") return ["account", "general", "personalization", "about"].includes(item.id);
   if (publicWeb.value && ["multiTenant", "deviceLink", "mcp", "developer", "pluginMarket"].includes(item.id)) return false;
+  if ((publicWeb.value || multiTenantEnabled.value || actualPlatform.isRemoteConnection || isMobile) && item.id === "experts") return false;
   return !multiTenantEnabled.value || !["languageModel", "mediaModel", "developer"].includes(item.id);
 }).map(item => publicWeb.value && item.id === "account" ? publicAccountPanel : item));
 const activePanel = shallowRef(settingsPanels.value[0]!);
 const visible = defineModel<boolean>({ default: false });
+const openOrgAdmin = inject<(() => void) | undefined>("openOrgAdmin", undefined);
+
+function openOrgAdminFromAccount() {
+  visible.value = false;
+  openOrgAdmin?.();
+}
 
 watch(settingsPanels, panels => {
   activePanel.value = panels.find(item => item.id === activePanel.value.id) ?? panels[0]!;
@@ -187,12 +196,12 @@ defineExpose({ openPanel });
     display: flex;
     flex-direction: column;
     min-height: 0;
-    padding: 0 20px;
+    padding: 0 24px;
     overflow: hidden;
 
     .panelTitle {
       flex-shrink: 0;
-      margin: 0 0 20px;
+      margin: 0 0 24px;
       font-size: 18px;
     }
 
@@ -204,7 +213,7 @@ defineExpose({ openPanel });
       overscroll-behavior: contain;
       padding-left: 5px;
       padding-right: 5px;
-      padding-bottom: 50px;
+      padding-bottom: 56px;
     }
   }
 
