@@ -31,6 +31,10 @@
           <icon-cube :size="18" aria-hidden="true" />
           <span class="sidebarText">白模预演</span>
         </button>
+        <button v-if="!publicWeb" class="sidebarItem" :class="{ active: activeSection === 'topics' }" type="button" :aria-current="activeSection === 'topics' ? 'page' : undefined" aria-label="热门题材" title="热门题材" @click="showSection('topics')">
+          <icon-sparkles :size="18" aria-hidden="true" />
+          <span class="sidebarText">热门题材</span>
+        </button>
         <button v-if="!publicWeb" class="sidebarItem" :class="{ active: activeSection === 'viralRemake' }" type="button" :aria-current="activeSection === 'viralRemake' ? 'page' : undefined" aria-label="爆款复刻" title="爆款复刻" @click="showSection('viralRemake')">
           <icon-repeat :size="18" aria-hidden="true" />
           <span class="sidebarText">爆款复刻</span>
@@ -69,6 +73,7 @@
             <pluginMarket />
           </section>
           <trumanMapPage v-if="sceneNode" ref="scenePage" :key="sceneNode.name + sceneNode.revision" :nodeName="sceneNode.name" v-show="activeSection === 'trumanMap'" />
+          <topicsPage v-if="!publicWeb" v-show="activeSection === 'topics'" :active="activeSection === 'topics'" @useExpert="useExpertIdea" />
           <viralRemakePage v-if="!publicWeb" v-show="activeSection === 'viralRemake'" :active="activeSection === 'viralRemake'" :disabled="creating || opening" :loading="creating" @launchProject="createProject" @useIdea="useExpertIdea" />
         </el-main>
       </div>
@@ -89,7 +94,7 @@ import { useSceneNode } from "./pages/trumanMap/sceneNode";
 import { useTenantFeature, useTenantItems } from "@/pages/multiTenant/tenantUi";
 import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox, type ScrollbarInstance } from "element-plus";
-import { IconHome, IconCompass, IconFolder, IconPuzzle, IconRepeat } from "@tabler/icons-vue";
+import { IconHome, IconCompass, IconFolder, IconPuzzle, IconRepeat, IconSparkles } from "@tabler/icons-vue";
 import { findNodeModel } from "@toonflow/nodes-scaffold/nodeAi";
 import type { HomeAdvertisement, HomeAdvertisements } from "@toonflow/contracts/channel";
 import { useWorkspaceStore, type Project } from "@/stores/workspace";
@@ -110,6 +115,7 @@ import explorePage from "./pages/explore/index.vue";
 import assetsPage from "./pages/assets/index.vue";
 import trumanMapPage from "./pages/trumanMap/index.vue";
 import viralRemakePage from "./pages/viralRemake/index.vue";
+import topicsPage from "./pages/topics/index.vue";
 
 // App 用 KeepAlive 按此名称保留首页，离开时不卸载，回首页不重新建。
 defineOptions({ name: "home" });
@@ -314,7 +320,7 @@ function showSection(section: string) {
   pageScroll.value?.setScrollTop(0);
 }
 
-function useExpertIdea(payload: { expertId: string; prompt: string }) {
+function useExpertIdea(payload: { expertId: string; prompt?: string }) {
   showSection("home");
   void homePageRef.value?.applyExpertSelection(payload.expertId, payload.prompt);
 }

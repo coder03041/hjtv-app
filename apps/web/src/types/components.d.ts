@@ -153,6 +153,7 @@ declare module 'vue' {
     IconSitemap: typeof import('@tabler/icons-vue')['IconSitemap']
     IconSlash: typeof import('@tabler/icons-vue')['IconSlash']
     IconSlideshow: typeof import('@tabler/icons-vue')['IconSlideshow']
+    IconSparkles: typeof import('@tabler/icons-vue')['IconSparkles']
     IconSun: typeof import('@tabler/icons-vue')['IconSun']
     IconSwitchHorizontal: typeof import('@tabler/icons-vue')['IconSwitchHorizontal']
     IconTextSize: typeof import('@tabler/icons-vue')['IconTextSize']
