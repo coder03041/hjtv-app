@@ -145,6 +145,7 @@ declare module 'vue' {
     IconPlayerSkipBack: typeof import('@tabler/icons-vue')['IconPlayerSkipBack']
     IconPlus: typeof import('@tabler/icons-vue')['IconPlus']
     IconRefresh: typeof import('@tabler/icons-vue')['IconRefresh']
+    IconRepeat: typeof import('@tabler/icons-vue')['IconRepeat']
     IconRoute2: typeof import('@tabler/icons-vue')['IconRoute2']
     IconSearch: typeof import('@tabler/icons-vue')['IconSearch']
     IconSettings: typeof import('@tabler/icons-vue')['IconSettings']

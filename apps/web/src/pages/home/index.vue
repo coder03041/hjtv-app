@@ -31,6 +31,10 @@
           <icon-cube :size="18" aria-hidden="true" />
           <span class="sidebarText">白模预演</span>
         </button>
+        <button v-if="!publicWeb" class="sidebarItem" :class="{ active: activeSection === 'viralRemake' }" type="button" :aria-current="activeSection === 'viralRemake' ? 'page' : undefined" aria-label="爆款复刻" title="爆款复刻" @click="showSection('viralRemake')">
+          <icon-repeat :size="18" aria-hidden="true" />
+          <span class="sidebarText">爆款复刻</span>
+        </button>
         <template v-if="publicWeb">
           <template v-for="item in tenantMenu" :key="item.key">
             <div v-if="item.component" class="menuExtension" :inert="item.disabled" :title="item.label">
@@ -51,7 +55,7 @@
     <el-scrollbar v-show="activeSection !== 'assets'" ref="pageScroll" class="pageScroll" @scroll="backgroundScrollTop = $event.scrollTop">
       <div class="pageBody">
         <el-main class="pageContent">
-          <homePage v-show="activeSection === 'home'" :disabled="creating || opening" :loading="creating" @create="createProject" @open="openProject" @showSection="showSection" />
+          <homePage ref="homePageRef" v-show="activeSection === 'home'" :disabled="creating || opening" :loading="creating" @create="createProject" @open="openProject" @showSection="showSection" />
           <projectsPage v-show="activeSection === 'projects'" :disabled="creating || opening" :loading="creating || !!relocationPicker?.selecting" :showScenes="trumanAvailable" @create="createProject()" @open="openProject" @openScene="openScene" />
           <component v-if="pageActive && tenantPage" :is="tenantPage.component" :key="tenantPage.key" :inert="tenantPage.disabled"
             @openProject="openProject({ directory: $event, name: '' })">
@@ -65,6 +69,7 @@
             <pluginMarket />
           </section>
           <trumanMapPage v-if="sceneNode" ref="scenePage" :key="sceneNode.name + sceneNode.revision" :nodeName="sceneNode.name" v-show="activeSection === 'trumanMap'" />
+          <viralRemakePage v-if="!publicWeb" v-show="activeSection === 'viralRemake'" :active="activeSection === 'viralRemake'" :disabled="creating || opening" :loading="creating" @launchProject="createProject" @useIdea="useExpertIdea" />
         </el-main>
       </div>
     </el-scrollbar>
@@ -84,7 +89,7 @@ import { useSceneNode } from "./pages/trumanMap/sceneNode";
 import { useTenantFeature, useTenantItems } from "@/pages/multiTenant/tenantUi";
 import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox, type ScrollbarInstance } from "element-plus";
-import { IconHome, IconCompass, IconFolder, IconPuzzle } from "@tabler/icons-vue";
+import { IconHome, IconCompass, IconFolder, IconPuzzle, IconRepeat } from "@tabler/icons-vue";
 import { findNodeModel } from "@toonflow/nodes-scaffold/nodeAi";
 import type { HomeAdvertisement, HomeAdvertisements } from "@toonflow/contracts/channel";
 import { useWorkspaceStore, type Project } from "@/stores/workspace";
@@ -104,6 +109,7 @@ import projectCover from "./pages/projects/projectCover.vue";
 import explorePage from "./pages/explore/index.vue";
 import assetsPage from "./pages/assets/index.vue";
 import trumanMapPage from "./pages/trumanMap/index.vue";
+import viralRemakePage from "./pages/viralRemake/index.vue";
 
 // App 用 KeepAlive 按此名称保留首页，离开时不卸载，回首页不重新建。
 defineOptions({ name: "home" });
@@ -129,6 +135,7 @@ watch(tenantPage, (page, previous) => {
 const tenantCommunity = useTenantFeature("home.community");
 const communityAvailable = computed(() => !publicWeb.value || tenantCommunity.value);
 const scenePage = ref<InstanceType<typeof trumanMapPage>>();
+const homePageRef = ref<InstanceType<typeof homePage>>();
 const sceneNode = useSceneNode(() => scenePage.value?.saveBeforeChange());
 const trumanAvailable = computed(() => !!sceneNode.value);
 watch(trumanAvailable, available => {
@@ -307,6 +314,11 @@ function showSection(section: string) {
   pageScroll.value?.setScrollTop(0);
 }
 
+function useExpertIdea(payload: { expertId: string; prompt: string }) {
+  showSection("home");
+  void homePageRef.value?.applyExpertSelection(payload.expertId, payload.prompt);
+}
+
 function openScene(directory: string) {
   if (!scenePage.value) return;
   showSection("trumanMap");
@@ -354,7 +366,9 @@ async function openProject(project: Pick<Project, "directory" | "name">) {
 
 // 首页面板传入创作请求；项目面板不传，改为选择文件夹新建或打开。
 // 多租户下不选文件夹：服务端在本人目录下建一个“未命名项目”（被占用时自动加编号），建好直接打开，之后在画布里改名。
-async function createProject(request?: NonNullable<typeof workspaceStore.pendingAgentMessage>) {
+type HomeCreateProjectRequest = NonNullable<typeof workspaceStore.pendingAgentMessage> & { allowRemakeOnly?: boolean };
+
+async function createProject(request?: HomeCreateProjectRequest) {
   if (creating.value || opening.value) return;
   const path = publicWeb.value ? "" : request ? request.directory : await relocationPicker.value?.chooseDirectory() ?? "";
   if ((!publicWeb.value && !path) || creating.value || opening.value || pageLifetime.signal.aborted) return;
@@ -367,12 +381,25 @@ async function createProject(request?: NonNullable<typeof workspaceStore.pending
       if (!pageActive.value || !memberId || memberId !== currentUser.value?.id) return;
       if (!findNodeModel(modelChoices.value, request.model)) return ElMessage.warning(missingModelHint.value);
     }
-    const { directory, empty } = await useWorkspaceFiles(publicWeb.value ? (await createServerProject(translate("未命名项目"))).id : path).list();
-    if (request && !empty) return ElMessage.warning("该文件夹不为空，请重新选择空文件夹；已有项目请使用“新建项目”入口或点击项目列表打开。");
-    if (empty) await useWorkspaceFiles(directory).writeJson("画布1.json", { toonflowCanvas: true, nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } }, true);
+    const selectedDirectory = publicWeb.value ? (await createServerProject(translate("未命名项目"))).id : path;
+    const files = useWorkspaceFiles(selectedDirectory);
+    const listing = await files.list();
+    const remakeOnly = !!request?.allowRemakeOnly
+      && !listing.empty
+      && listing.entries.length === 1
+      && listing.entries[0]?.name === "remake"
+      && listing.entries[0]?.type === "directory";
+    if (request && !listing.empty && !remakeOnly) {
+      return ElMessage.warning("该文件夹不为空，请重新选择空文件夹；已有项目请使用“新建项目”入口或点击项目列表打开。");
+    }
+    const directory = listing.directory;
+    if (listing.empty || remakeOnly) {
+      await useWorkspaceFiles(directory).writeJson("画布1.json", { toonflowCanvas: true, nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } }, true);
+    }
     await workspaceStore.openProject(directory);
     if (request && (request.prompt.trim() || request.attachments?.length)) {
-      workspaceStore.pendingAgentMessage = { ...request, directory: workspaceStore.project!.directory };
+      const { allowRemakeOnly: _allowRemakeOnly, ...message } = request;
+      workspaceStore.pendingAgentMessage = { ...message, directory: workspaceStore.project!.directory };
     }
     await enterWorkspace();
   } catch (err) {

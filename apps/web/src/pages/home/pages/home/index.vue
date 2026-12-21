@@ -254,6 +254,8 @@ async function applyExpertSelection(expertId: string, promptText?: string) {
   promptInput.value?.textarea?.setSelectionRange(prompt.value.length, prompt.value.length);
 }
 
+defineExpose({ applyExpertSelection });
+
 function submit() {
   if (!canSend.value) return;
   emit("create", {
