@@ -1067,6 +1067,7 @@ watch(() => !props.initialSession?.parentFile && props.active && !locked.value &
   if (!message || !instance || message.directory !== directory) return;
   const filled = await instance.fillPrompt(message.prompt, message.attachments ?? []);
   if (!filled || input.value !== instance || !props.active || workspaceStore.pendingAgentMessage !== message) return;
+  if (message.expertId) activeExpertId.value = message.expertId;
   workspaceStore.pendingAgentMessage = null;
   void submitMessage();
 }, { flush: "post" });

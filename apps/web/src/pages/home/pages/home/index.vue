@@ -1,7 +1,15 @@
 <template>
   <div class="homePanel">
     <section class="creationPanel" aria-label="创建项目">
-      <div class="brand">
+      <expertSwitcher v-if="experts.length" v-model="selectedExpertId" class="expertSwitcherHeader" :experts="experts" :disabled="disabled" @pickPrompt="applyExpertSelection">
+        <template #heading>
+          <div class="brand">
+            <el-image class="brandLogo" :class="{ customLogo }" :src="brandLogo" fit="contain" :alt="brandName" />
+            <h1>今天要做点什么？</h1>
+          </div>
+        </template>
+      </expertSwitcher>
+      <div v-else class="brand">
         <el-image class="brandLogo" :class="{ customLogo }" :src="brandLogo" fit="contain" :alt="brandName" />
         <h1>今天要做点什么？</h1>
       </div>
@@ -84,11 +92,13 @@ import projectCard from "../projects/projectCard.vue";
 import projectLaunchCard from "../projects/projectLaunchCard.vue";
 import exploreCard from "../explore/exploreCard.vue";
 import exploreDetail from "../explore/exploreDetail.vue";
+import expertSwitcher from "./expertSwitcher.vue";
+import type { PublicSkillExpert } from "@/lib/experts";
 
 const props = defineProps<{ disabled: boolean; loading: boolean }>();
 const emit = defineEmits<{
   // 新建项目卡片不传请求，由外壳选择文件夹新建或打开。
-  create: [request?: { directory: string; prompt: string; attachments: AgentAttachment[]; model: string; reasoningEffort: string }];
+  create: [request?: { directory: string; prompt: string; attachments: AgentAttachment[]; model: string; reasoningEffort: string; expertId?: string }];
   open: [project: Project];
   showSection: [section: string];
 }>();
@@ -96,6 +106,11 @@ const workspaceStore = useWorkspaceStore();
 const pageLifetime = new AbortController();
 const recentProjects = computed(() => workspaceStore.recentProjects.slice(0, 3));
 const exploreProjects = shallowRef<ExploreProject[]>([]);
+const experts = ref<PublicSkillExpert[]>([]);
+const selectedExpertId = ref("");
+const currentExpert = computed(() => experts.value.find(item => item.id === selectedExpertId.value));
+const expertPlaceholder = computed(() => currentExpert.value?.placeholder.trim() ?? "");
+let loadingExperts = false;
 const tenantCommunity = useTenantFeature("home.community");
 const agentPanel = useTenantFeature("agent.panel");
 const modelCatalog = useTenantFeature("models.catalog");
@@ -137,6 +152,8 @@ onActivated(() => { shown.value = true; });
 onDeactivated(() => { shown.value = false; });
 
 onMounted(() => {
+  void loadExperts();
+  window.addEventListener("toonflow:experts-updated", loadExperts);
   watch(() => !publicWeb.value || tenantCommunity.value, (available, _, onCleanup) => {
     exploreProjects.value = [];
     selectedProjectId.value = "";
@@ -150,7 +167,11 @@ onMounted(() => {
   window.addEventListener("blur", clearAttachmentDrag);
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let phraseIndex = 0;
-  watch([() => !!prompt.value, locale, shown, agentAvailable], ([hasInput, , visible, available], _previous, onCleanup) => {
+  watch([() => !!prompt.value, locale, shown, agentAvailable, expertPlaceholder], ([hasInput, , visible, available, expertHint], _previous, onCleanup) => {
+    if (expertHint) {
+      promptPlaceholder.value = expertHint;
+      return;
+    }
     if (reduceMotion) {
       promptPlaceholder.value = translate(placeholderPhrases[0]!);
       return;
@@ -186,6 +207,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   pageLifetime.abort();
+  window.removeEventListener("toonflow:experts-updated", loadExperts);
   window.removeEventListener("dragend", clearAttachmentDrag, true);
   window.removeEventListener("drop", clearAttachmentDrag, true);
   window.removeEventListener("blur", clearAttachmentDrag);
@@ -204,9 +226,44 @@ async function loadExploreProjects(signal: AbortSignal) {
   }
 }
 
+async function loadExperts() {
+  if (loadingExperts) return;
+  loadingExperts = true;
+  try {
+    const result = await http<{ items: PublicSkillExpert[] }>({ method: "GET", url: "/api/experts/list", signal: pageLifetime.signal });
+    if (pageLifetime.signal.aborted) return;
+    experts.value = result.items;
+    if (!result.items.some(item => item.id === selectedExpertId.value)) {
+      selectedExpertId.value = result.items.find(item => item.isDefault)?.id ?? result.items[0]?.id ?? "";
+    }
+  } catch (error) {
+    if (!pageLifetime.signal.aborted) console.warn("加载技能专家失败", error);
+  } finally {
+    loadingExperts = false;
+  }
+}
+
+async function applyExpertSelection(expertId: string, promptText?: string) {
+  if (props.disabled) return;
+  if (experts.value.some(item => item.id === expertId)) selectedExpertId.value = expertId;
+  const value = promptText?.trim();
+  if (!value) return;
+  prompt.value = prompt.value.trim() ? `${prompt.value.replace(/\s+$/, "")}\n${value}` : value;
+  await nextTick();
+  promptInput.value?.focus();
+  promptInput.value?.textarea?.setSelectionRange(prompt.value.length, prompt.value.length);
+}
+
 function submit() {
   if (!canSend.value) return;
-  emit("create", { directory: workspaceDirectory.value, prompt: prompt.value, attachments: [...promptAttachments.value], model: selectedModel.value, reasoningEffort: reasoningEffort.value });
+  emit("create", {
+    directory: workspaceDirectory.value,
+    prompt: prompt.value,
+    attachments: [...promptAttachments.value],
+    model: selectedModel.value,
+    reasoningEffort: reasoningEffort.value,
+    expertId: selectedExpertId.value || undefined,
+  });
 }
 
 async function pasteAttachments(event: ClipboardEvent) {
