@@ -37,7 +37,7 @@ export const releaseCategories = markMessages<ReleaseCategory[]>([
     sections: [
       {
         title: "断网刷新后恢复画布草稿",
-        text: "网络恢复后，在原标签页重新打开同一张画布，Toonflow 会尝试恢复并保存节点、连线、布局和生成提示词等修改。",
+        text: "网络恢复后，在原标签页重新打开同一张画布，hjTV 会尝试恢复并保存节点、连线、布局和生成提示词等修改。",
         items: [
           "如果画布已在其他窗口或设备上更新，系统会提示你并打开新版，避免旧草稿覆盖新内容。",
           "草稿只暂存在当前标签页里，不包含单独保存的文本节点正文。看到「未保存」时，请尽量等保存完成再关闭页面。",
@@ -182,7 +182,7 @@ export const releaseCategories = markMessages<ReleaseCategory[]>([
         title: "跟着向导搭建站点",
         text: "在「设置 → 多租户能力」里点「开启多租户」，选择主机、访问方式、数据库和文件存储。向导里的网络示意图会跟着你的选择更新。",
         items: [
-          "选「这台电脑」直接运行时，可以用内置数据库和本机磁盘。创建管理员账号，保存登录信息，确认开启后重启 Toonflow。",
+          "选「这台电脑」直接运行时，可以用内置数据库和本机磁盘。创建管理员账号，保存登录信息，确认开启后重启 hjTV。",
           "选「远程 Linux 服务器」时，可以复制启动命令或下载启动脚本，在服务器上直接运行或使用 Docker 部署。",
           "登录信息文件里有管理员初始密码和后台地址，请妥善保管。只把创作地址发给成员。",
           "首次登录后台后，跟着引导设置站点外观、接入模型。",
@@ -243,9 +243,9 @@ export const releaseCategories = markMessages<ReleaseCategory[]>([
       },
       {
         title: "接入模型并定价",
-        text: "在「供应商管理」里登录 Toonflow 账号，同步官方文本和媒体模型，也可以添加其他供应商。接着在「模型路由」里选择要开放的模型，到「模型定价」里设置价格。",
+        text: "在「供应商管理」里登录 hjTV 账号，同步官方文本和媒体模型，也可以添加其他供应商。接着在「模型路由」里选择要开放的模型，到「模型定价」里设置价格。",
         images: [
-          { src: mtProvidersImage, alt: "供应商管理中的 Toonflow 登录入口" },
+          { src: mtProvidersImage, alt: "供应商管理中的 hjTV 登录入口" },
           { src: modelRoutingImage, alt: "模型路由中同一个模型的优先和备用供应商" },
         ],
         items: [

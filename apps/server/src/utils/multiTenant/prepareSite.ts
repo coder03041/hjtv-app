@@ -85,7 +85,7 @@ export async function prepareSite(root: string, webRoot: string, args: string[])
     await mkdir(directory, { mode: 0o700 });
     const password = createSetupPassword();
     const info = [
-      "Toonflow 多租户登录信息", "管理员账号   admin", "初始密码   " + password,
+      "hjTV 多租户登录信息", "管理员账号   admin", "初始密码   " + password,
       "后台入口   " + url + adminPath, "创作入口   " + url,
       "请妥善保存并尽快修改初始密码。只向小伙伴分享创作入口。",
       network === "internet" ? "配置 HTTPS 反向代理后，将以上地址中的主机和端口替换为公网域名，保留后台路径。" : "",

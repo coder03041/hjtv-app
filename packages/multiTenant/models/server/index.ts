@@ -48,11 +48,11 @@ async function loginCloud(credentials: LoginParams, signal: AbortSignal) {
     if (signal.aborted) throw Object.assign(new Error("请求已取消"), { status: 499 });
     const status = (cause as { status?: number })?.status;
     // 上游账号登录失败不能触发管理后台的会话退出。
-    if (status === 429) throw Object.assign(new Error("Toonflow 登录过于频繁，请稍后重试"), { status });
+    if (status === 429) throw Object.assign(new Error("hjTV 登录过于频繁，请稍后重试"), { status });
     if (status && status >= 400 && status < 500) {
-      throw Object.assign(new Error("Toonflow 登录失败，请检查账号、密码和图形验证码"), { status: 400 });
+      throw Object.assign(new Error("hjTV 登录失败，请检查账号、密码和图形验证码"), { status: 400 });
     }
-    throw Object.assign(new Error("暂时无法登录 Toonflow，请稍后重试"), { status: 502 });
+    throw Object.assign(new Error("暂时无法登录 hjTV，请稍后重试"), { status: 502 });
   }
 }
 

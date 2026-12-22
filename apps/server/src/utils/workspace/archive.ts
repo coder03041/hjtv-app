@@ -17,7 +17,7 @@ export function readProjectArchive(bytes: Uint8Array, maxBytes: number, standalo
     }
     if ((!hasCanvas || references) && isCanvasCandidate(path, content.byteLength) && isProjectCanvas(content, references)) hasCanvas = true;
   }
-  if (!hasCanvas) throw Object.assign(new Error("项目包必须包含有效的 Toonflow 画布 JSON 文件"), { status: 400 });
+  if (!hasCanvas) throw Object.assign(new Error("项目包必须包含有效的 hjTV 画布 JSON 文件"), { status: 400 });
   // ZIP 根目录就是项目根目录。所有画布检查完后再按完整相对路径筛选，附件可能排在画布前面。
   let total = 0;
   for (const [path, content] of files) {

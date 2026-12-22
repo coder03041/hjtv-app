@@ -15,7 +15,7 @@ export default {
       group: "models", order: 10, name: "multiTenantProviders", label: () => translate("供应商管理"), icon: IconPlugConnected,
       setupGuide: () => ({
         title: translate("接入模型上游"),
-        description: translate("登录 Toonflow 同步模型，或添加其他供应商，再到「模型路由」开通团队需要的模型。"),
+        description: translate("登录 hjTV 同步模型，或添加其他供应商，再到「模型路由」开通团队需要的模型。"),
       }),
     },
     { group: "models", order: 20, name: "multiTenantModels", label: () => translate("模型路由"), icon: IconRoute },

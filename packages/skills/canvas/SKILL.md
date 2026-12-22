@@ -5,7 +5,6 @@ metadata:
   version: "2.1.0"
   displayName: 画布操作手册
   author: 汇境TV
-  github: https://github.com/HBAI-Ltd/汇境TV-app
 ---
 
 # 画布操作手册

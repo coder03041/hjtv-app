@@ -8,10 +8,10 @@
           <span v-if="!host.pending" class="teamIcon"><icon-users-group :size="26" stroke="1.6" aria-hidden="true" /></span>
           <div class="settingInfo">
             <h3 id="multiTenantModeTitle">
-              {{ host.pending ? "多租户设置已保存" : "和小伙伴一起用 Toonflow" }}
+              {{ host.pending ? "多租户设置已保存" : "和小伙伴一起用 hjTV" }}
               <el-tag v-if="host.pending" class="pendingTag" type="warning" size="small" effect="plain">{{ translate("重启后生效") }}</el-tag>
             </h3>
-            <p v-if="host.pending" class="description">重启 Toonflow 后，打开登录信息文件里的后台地址。撤销开启会保留管理员账号和存储设置。</p>
+            <p v-if="host.pending" class="description">重启 hjTV 后，打开登录信息文件里的后台地址。撤销开启会保留管理员账号和存储设置。</p>
             <template v-else>
               <p class="description">用这台电脑、其他电脑或远程服务器搭建站点。你和小伙伴都通过浏览器登录。</p>
               <p class="description">单机项目和设置会原样保留，不会带到团队站点。</p>
@@ -41,7 +41,6 @@
         </section>
       </template>
     </template>
-    <businessContact v-if="!dialogVisible" :support="host?.pending" />
     <setupWizard v-if="host && dialogVisible" v-model="dialogVisible" :host="host" @enabled="load" />
   </div>
 </template>
@@ -53,7 +52,6 @@ import { ElMessage, ElMessageBox } from "element-plus";
 import { IconArrowRight, IconUsersGroup } from "@tabler/icons-vue";
 import http from "@/lib/http";
 import { actualPlatform } from "@/lib/platform";
-import businessContact from "./businessContact.vue";
 import setupWizard, { type SetupHost } from "./setupWizard.vue";
 
 // 运行模式在启动时确定：这里只写入本机启动配置，重新打开应用后才生效。

@@ -1,7 +1,9 @@
 <template>
   <div class="home" :class="{ sidebarCollapsed }" :inert="creating || opening || workspaceStore.projectLoadingVisible">
     <bg class="pageBackground" :scrollTop="backgroundScrollTop" :paused="settingsVisible" />
+    <!-- 顶部广告横幅暂不展示，保留代码便于恢复。
     <homeAdvertisementCarousel class="topPromotion" :advertisements="advertisements.banners" placement="banner" :mode="advertisements.bannerMode" :interval="advertisements.bannerInterval" @activate="activateAdvertisement" />
+    -->
     <aside id="homeSidebar" class="homeSidebar" aria-label="首页侧栏">
       <div class="sidebarHeader">
         <div class="sidebarBrand">
@@ -52,7 +54,6 @@
         </template>
       </nav>
       <div class="sidebarFooter">
-        <homeAdvertisementCarousel class="sidebarPromotion" :advertisements="advertisements.sidebar" @activate="activateAdvertisement" />
         <homeAccount :collapsed="sidebarCollapsed" @openSettings="settingsVisible = true" @openAccount="settingsDialog?.openPanel('account')" @openUpdate="settingsDialog?.openPanel('about')" @openDeviceLink="mobileConnectVisible = true" />
       </div>
     </aside>
@@ -209,9 +210,8 @@ async function loadAdvertisements() {
   if (import.meta.env.DEV && typeof preview === "string" && ["text", "image", "web", "carousel", "stack"].includes(preview)) {
     const now = Date.now();
     const previewSlides: { title: string; subtitle: string; color: string; actionType: HomeAdvertisement["actionType"]; actionTarget: string }[] = [
-      { title: "探索创作灵感", subtitle: "从一个想法，开始你的下一个作品", color: "#273442", actionType: preview === "web" ? "web" : "path", actionTarget: preview === "web" ? "https://github.com/HBAI-Ltd/Toonflow-app" : "/home?section=explore" },
+      { title: "探索创作灵感", subtitle: "从一个想法，开始你的下一个作品", color: "#273442", actionType: "path", actionTarget: "/home?section=explore" },
       { title: "搭建你的工作流", subtitle: "前往插件市场，发现更多创作工具", color: "#2c303b", actionType: "settings", actionTarget: "pluginMarket" },
-      { title: "一起创造更多", subtitle: "在 GitHub 了解 Toonflow 的新进展", color: "#243734", actionType: "web", actionTarget: "https://github.com/HBAI-Ltd/Toonflow-app" },
     ];
     const sidebar = previewSlides.map((slide, index): HomeAdvertisement => ({
       title: slide.title,
@@ -230,7 +230,7 @@ async function loadAdvertisements() {
           <text x="40" y="58" font-size="17" letter-spacing="3" opacity=".7">TOONFLOW · PREVIEW</text>
           <text x="40" y="136" font-size="38" font-weight="bold">${slide.title}</text>
           <text x="40" y="177" font-size="19" opacity=".7">${slide.subtitle}</text>
-          <text x="40" y="303" font-size="16" opacity=".6">侧栏轮播预览 · ${index + 1} / 3</text>
+          <text x="40" y="303" font-size="16" opacity=".6">侧栏轮播预览 · ${index + 1} / ${previewSlides.length}</text>
         </g>
       </svg>`)}`,
       buttonText: "",
@@ -249,7 +249,7 @@ async function loadAdvertisements() {
       </svg>`)}`;
     const banner: HomeAdvertisement = {
       title: "创作灵感，从这里开始",
-      content: "探索 **节点与技能**，开始你的下一个作品。\n[创作灵感](/home?section=explore) · [插件市场](settings:pluginMarket) · [项目主页](https://github.com/HBAI-Ltd/Toonflow-app)",
+      content: "探索 **节点与技能**，开始你的下一个作品。\n[创作灵感](/home?section=explore) · [插件市场](settings:pluginMarket)",
       imageUrl: preview === "image" ? bannerImage : "",
       buttonText: "发现工具",
       actionType: "settings",
@@ -270,7 +270,7 @@ async function loadAdvertisements() {
     };
     return;
   }
-  // 多租户站点不展示 Toonflow 云端的活动内容，顶部横幅只用来显示管理员发布的公告。
+  // 多租户站点不展示 hjTV 云端的活动内容，顶部横幅只用来显示管理员发布的公告。
   if (publicWeb.value) {
     const announcement = site.value.announcement;
     const banners: HomeAdvertisement[] = announcement ? [{
@@ -451,7 +451,6 @@ async function createProject(request?: HomeCreateProjectRequest) {
     --sidebarWidth: 72px;
 
     .homeSidebar {
-      .sidebarPromotion { display: none; }
       .sidebarHeader {
         .sidebarBrand {
           gap: 0;
@@ -658,7 +657,6 @@ async function createProject(request?: HomeCreateProjectRequest) {
     --sidebarWidth: 72px;
 
     .homeSidebar {
-      .sidebarPromotion { display: none; }
       .sidebarHeader {
         .sidebarBrand {
           gap: 0;

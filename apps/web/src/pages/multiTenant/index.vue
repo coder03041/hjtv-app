@@ -1,12 +1,6 @@
 <template>
   <div class="multiTenantPage">
     <component :is="adminShell" v-if="adminShell" :modules="installedAdminModules" :request="http" :logoUrl="brandLogo" :siteName="site.name" :customLogo="customLogo" :creationUrl="creationUrl" :accountName="currentUser?.userName" :loggedOutSinceLoad="loggedOutSinceLoad" @authenticated="reload" @loggedOut="reload" @changePassword="passwordVisible = true" @siteChanged="applySite">
-      <template #sidebarSupport="{ compact }">
-        <businessContact sidebar :compact="compact" />
-      </template>
-      <template #setupSupport>
-        <businessContact support />
-      </template>
     </component>
     <moduleUnavailable v-else />
     <component :is="passwordDialog" v-if="passwordDialog" v-model="passwordVisible" :request="http" />
@@ -19,7 +13,6 @@ import { driverUiKey, readmeRendererKey } from "@toonflow/multi-tenant-scaffold/
 import messageMarkdown from "@/components/messageMarkdown.vue";
 import driverCards from "@/components/drivers/driverCards.vue";
 import installDriverDialog from "@/components/drivers/installDriverDialog.vue";
-import businessContact from "@/components/settings/panels/multiTenant/businessContact.vue";
 import http, { loggedOutSinceLoad } from "@/lib/http";
 import { applySite, brandLogo, currentUser, customLogo, site } from "@/stores/multiTenant";
 import { tenantWeb } from "./modules";

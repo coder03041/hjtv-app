@@ -14,9 +14,9 @@ export function huggingFaceSources(repo: string, revision: string, file: string,
 
 function githubMirrors(url: string) {
   return [
-    { id: "ghfast", label: "GHFast", url: `https://ghfast.top/${url}` },
-    { id: "ghproxy", label: "GHProxy", url: `https://ghproxy.net/${url}` },
-    { id: "github", label: "GitHub", url },
+    { id: "ghfast", label: "镜像线路 1", url: `https://ghfast.top/${url}` },
+    { id: "ghproxy", label: "镜像线路 2", url: `https://ghproxy.net/${url}` },
+    { id: "github", label: "上游源", url },
   ];
 }
 

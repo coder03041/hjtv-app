@@ -45,7 +45,7 @@ export default Router().post("/", validateFields(inputSchema.shape), async (req,
     const { files, total } = u.workspaceArchive.readProjectArchive(bytes, maxBytes);
     signal.throwIfAborted();
     let name = input.name.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").replace(/[. ]+$/, "").slice(0, 80);
-    if (!name || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)) name = "Toonflow";
+    if (!name || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)) name = "hjTV";
     if (projectId) {
       // 按解压后的实际总字节数核对一次，写入期间不重复计算尚未登记的目录。
       finishWrite = await u.workspace.beginWorkspaceWrite({ bytes: total });

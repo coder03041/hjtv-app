@@ -1,7 +1,9 @@
 <template>
   <titleBar ref="bar" :platform="platform" @menu="openMenu">
+    <!-- 顶部品牌暂不展示，保留代码便于恢复。
     <img class="appLogo" :class="{ customLogo }" :src="brandLogo" alt="" />
     <span class="appTitle">{{ brandName }}</span>
+    -->
     <nav v-if="workspaceStore.openedProjects.length" ref="tabsElement" class="projectTabs" aria-label="已打开的项目">
       <button type="button" class="actionButton iconButton homeButton" :class="{ active: route.path === '/home' }" :aria-current="route.path === '/home' ? 'page' : undefined" aria-label="首页" title="首页" @click="openHome">
         <icon-home :size="16" aria-hidden="true" />
@@ -41,12 +43,6 @@
       </el-dropdown>
     </nav>
     <template #actions>
-      <el-popover v-if="!publicWeb" trigger="click" placement="bottom-end" title="微信扫码加群或洽谈商务合作" :width="236">
-        <template #reference>
-          <button type="button" class="actionButton">加入交流群</button>
-        </template>
-        <q-r-code :value="communityUrl" :size="208" type="svg" color="#000000" bgColor="#ffffff" borderless role="img" aria-label="Toonflow 微信交流群与商务合作二维码" />
-      </el-popover>
       <providerBalances />
       <button type="button" class="actionButton iconButton" aria-label="按键指南" title="按键指南" aria-haspopup="dialog" @click="guideVisible = true">
         <icon-keyboard :size="18" aria-hidden="true" />
@@ -77,10 +73,9 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue
 import { useRoute, useRouter } from "vue-router";
 import axios from "axios";
 import { ElMessage, type DropdownInstance } from "element-plus";
-import { QRCode } from "tdesign-vue-next";
 import { IconDots, IconFolder, IconFolderShare, IconHome, IconKeyboard, IconSettings, IconX } from "@tabler/icons-vue";
 import titleBar from "@toonflow/title-bar/titleBar";
-import { brandLogo, brandName, customLogo, publicWeb } from "@/stores/multiTenant";
+import { brandLogo, brandName, customLogo } from "@/stores/multiTenant";
 import { hasDesktopUpdate } from "@/stores/desktopUpdate";
 import { settingsOpener } from "@/stores/settings";
 import shortcutGuide from "@/components/shortcutGuide.vue";
@@ -91,8 +86,6 @@ import useWorkspaceFiles from "@/lib/workspaceFiles";
 
 defineProps<{ platform: "windows" | "mac" | "browser" }>();
 
-// 交流群是 Toonflow 官方的；多租户站点有自己的名称与标识，标题栏不显示这个入口。
-const communityUrl = "https://work.weixin.qq.com/u/vc66e4c7f8432af0d8?v=5.0.13.84802&bb=c03c3ad130";
 const workspaceStore = useWorkspaceStore();
 const route = useRoute();
 const router = useRouter();

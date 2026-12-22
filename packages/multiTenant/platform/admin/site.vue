@@ -16,7 +16,7 @@
             <label class="rowTitle" for="siteName">{{ translate("站点名称") }}</label>
             <p id="siteNameHint" class="description">{{ translate("显示在登录页、侧栏和浏览器标签上，留空则使用默认名称。") }}</p>
           </div>
-          <el-input id="siteName" v-model="form.siteName" class="rowInput" :maxlength="32" placeholder="Toonflow" autocomplete="off" aria-describedby="siteNameHint" />
+          <el-input id="siteName" v-model="form.siteName" class="rowInput" :maxlength="32" placeholder="hjTV" autocomplete="off" aria-describedby="siteNameHint" />
         </div>
         <div class="settingRow">
           <div class="settingInfo">

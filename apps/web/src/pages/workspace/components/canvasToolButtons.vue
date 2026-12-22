@@ -30,29 +30,20 @@
             <el-button tag="a" text :icon="IconBook" href="https://qcn7xdsqgc4z.feishu.cn/docx/RXFqdgR2Xo0dXZxGfd0cZCGgnwf" target="_blank" rel="noopener noreferrer" @click="helpVisible = false">
               使用教程
             </el-button>
-            <el-button tag="a" text :icon="IconBug" href="https://docs.qq.com/smartsheet/form/EmvmQBrmlPmr%2Fss_vsqk2v%2FvhiGzE?tab=ss_vsqk2v" target="_blank" rel="noopener noreferrer" title="Toonflow 需求/BUG反馈表" @click="helpVisible = false">
+            <el-button tag="a" text :icon="IconBug" href="https://docs.qq.com/smartsheet/form/EmvmQBrmlPmr%2Fss_vsqk2v%2FvhiGzE?tab=ss_vsqk2v" target="_blank" rel="noopener noreferrer" title="hjTV 需求/BUG反馈表" @click="helpVisible = false">
               汇报 BUG
             </el-button>
-            <el-button text :icon="IconBrandWechat" @click="showContact('community')">加入交流群</el-button>
-            <el-button text :icon="IconBriefcase" @click="showContact('business')">商务合作</el-button>
           </div>
         </el-popover>
       </span>
     </el-tooltip>
   </template>
-  <el-dialog v-if="hasHelp" v-model="contactVisible" :title="translate(contactInfo.title)" width="min(360px, calc(100vw - 32px))" alignCenter appendToBody>
-    <div class="contactContent">
-      <q-r-code :value="contactInfo.url" :size="192" type="svg" color="#000000" bgColor="#ffffff" borderless role="img" :aria-label="`${translate(contactInfo.title)}二维码`" />
-      <p v-if="'tip' in contactInfo" class="contactTip">{{ translate(contactInfo.tip) }}</p>
-    </div>
-  </el-dialog>
 </template>
 
 <script setup lang="ts">
 import { markMessages, translate } from "@toonflow/i18n/vue";
-import { computed, ref, watch } from "vue";
-import { IconPointer, IconHandStop, IconMarquee2, IconPlus, IconSearch, IconLibraryPhoto, IconHelp, IconBook, IconBug, IconBrandWechat, IconBriefcase } from "@tabler/icons-vue";
-import { QRCode } from "tdesign-vue-next";
+import { computed, ref } from "vue";
+import { IconPointer, IconHandStop, IconMarquee2, IconPlus, IconSearch, IconLibraryPhoto, IconHelp, IconBook, IconBug } from "@tabler/icons-vue";
 import { touchScreen } from "@/lib/platform";
 import { publicWeb } from "@/stores/multiTenant";
 
@@ -75,34 +66,9 @@ const canvasTools = markMessages({
 const currentTool = computed(() => canvasTools[selectedTool.value]);
 const toolHint = computed(() => `${translate(currentTool.value.label)} → ${translate(canvasTools[currentTool.value.next].label)}`);
 
-// 帮助菜单里都是 Toonflow 官方的教程、反馈表、交流群与商务合作；多租户站点有自己的名称与标识，不显示帮助按钮。
+// 帮助菜单里都是 hjTV 官方的教程和反馈表；多租户站点有自己的名称与标识，不显示帮助按钮。
 const hasHelp = computed(() => !publicWeb.value && props.buttons.includes("help"));
 const helpVisible = ref(false);
-const contactVisible = ref(false);
-const contactType = ref<"community" | "business">("community");
-const contacts = markMessages({
-  community: {
-    title: "微信扫码加群或洽谈商务合作",
-    url: "https://work.weixin.qq.com/u/vc66e4c7f8432af0d8?v=5.0.13.84802&bb=c03c3ad130",
-  },
-  business: {
-    title: "商务合作",
-    url: "https://work.weixin.qq.com/u/vc66e4c7f8432af0d8?v=5.0.13.84802&bb=c03c3ad130",
-    tip: "此联系方式仅用于商务合作接洽，不提供问题答疑。使用问题欢迎在交流群交流，需求与 BUG 可通过反馈表提交。感谢理解。",
-  },
-});
-const contactInfo = computed(() => contacts[contactType.value]);
-watch(hasHelp, visible => {
-  if (visible) return;
-  helpVisible.value = false;
-  contactVisible.value = false;
-});
-
-function showContact(type: "community" | "business") {
-  contactType.value = type;
-  helpVisible.value = false;
-  contactVisible.value = true;
-}
 </script>
 
 <style scoped lang="scss">
@@ -138,17 +104,4 @@ function showContact(type: "community" | "business") {
   gap: 4px;
 }
 
-.contactContent {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-
-  .contactTip {
-    margin: 0;
-    color: var(--el-text-color-secondary);
-    font-size: 12px;
-    line-height: 1.7;
-  }
-}
 </style>

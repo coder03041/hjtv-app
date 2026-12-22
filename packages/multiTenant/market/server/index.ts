@@ -23,7 +23,7 @@ const market = createMarket(dataDirectory, {
 function fail(message: string, status: number): never { throw Object.assign(new Error(message), { status }); }
 
 function currentUser(req: Request): Identity {
-  return requestIdentity(req) ?? fail("请先登录 Toonflow", 401);
+  return requestIdentity(req) ?? fail("请先登录 hjTV", 401);
 }
 
 function localChannel(user: Identity): Channel {
@@ -33,7 +33,6 @@ function localChannel(user: Identity): Channel {
     getExploreProject: id => accessControl(() => works.get(id)),
     getExploreProcess: async () => fail("本站社区作品暂不提供制作过程", 404),
     getExploreDownload: id => accessControl(() => works.download(id)),
-    getSponsorList: async () => [],
     getAdvertisements: async (): Promise<HomeAdvertisements> => ({ banner: null, banners: [], bannerMode: "carousel", bannerInterval: 5, sidebar: [] }),
     getExploreUploadSignature: params => accessControl(() => works.signature(params)),
     uploadExploreProject: params => accessControl(() => works.submit(params)),
@@ -115,7 +114,7 @@ export default {
     // 社区投稿，管理员与成员都可用。
     shared: channelRoutes("community", ["getExploreUploadSignature", "uploadExploreProject"], "POST"),
     // 社区内容的浏览只有成员用得到（管理员没有创作页面）。
-    user: channelRoutes("community", ["getAdvertisements", "getExploreProjects", "getExploreProject", "getExploreProcess", "getExploreDownload", "getSponsorList"], "GET,POST"),
+    user: channelRoutes("community", ["getAdvertisements", "getExploreProjects", "getExploreProject", "getExploreProcess", "getExploreDownload"], "GET,POST"),
   },
   // 社区走本站还是云端，页面据此决定是否开放投稿、后台是否显示作品审核菜单。
   session: async () => ({ sources: await marketSources() }),

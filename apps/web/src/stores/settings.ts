@@ -191,7 +191,7 @@ export const toonflowProviderLoading = ref(false);
 export const toonflowProviderError = ref("");
 let providerRequest: AbortController | undefined;
 
-export async function refreshToonflowProvider() {
+export async function refreshhjTVProvider() {
   providerRequest?.abort();
   toonflowProviderError.value = "";
   toonflowProviderLoading.value = false;
@@ -286,7 +286,7 @@ export async function loadSettings() {
   }
   // 模型选择器显示读取进度和失败状态，首页只需等待用户设置。
   void refreshModelChoices().catch(() => {});
-  void refreshToonflowProvider();
+  void refreshhjTVProvider();
 }
 
 // 把 local 相对 synced 改过（含删掉）的键盖到 latest 上，其余键用 latest 的值。
@@ -472,5 +472,5 @@ watch(settings, () => {
 }, { deep: true, flush: "sync" });
 
 watch(() => settings.value.toonflowAccount, () => {
-  if (settingsReady) void refreshToonflowProvider();
+  if (settingsReady) void refreshhjTVProvider();
 }, { flush: "sync" });

@@ -110,7 +110,7 @@ const heartbeatTimeout = 60000;
 
 function invalid(message: string, status = 400): never { throw Object.assign(new Error(message), { status }); }
 function requireOwner(owner?: Identity | null) {
-  if (isEnabled() && !owner) invalid("请先登录 Toonflow", 401);
+  if (isEnabled() && !owner) invalid("请先登录 hjTV", 401);
 }
 function assertOwner(task: MediaTask, owner?: Identity | null) {
   if (task.record.ownerUserId ? owner?.role !== "user" || task.record.ownerUserId !== owner.id : owner?.role === "user") {

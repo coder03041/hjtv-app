@@ -3,7 +3,7 @@
     <section class="maintenanceCard" aria-labelledby="maintenanceTitle">
       <div class="brand">
         <img v-if="logoUrl" class="brandLogo" :class="{ customLogo }" :src="logoUrl" alt="" />
-        <span>{{ siteName || "Toonflow" }}</span>
+        <span>{{ siteName || "hjTV" }}</span>
       </div>
       <icon-tool class="maintenanceIcon" :size="44" stroke="1.5" aria-hidden="true" />
       <h1 id="maintenanceTitle">{{ translate("站点维护中") }}</h1>

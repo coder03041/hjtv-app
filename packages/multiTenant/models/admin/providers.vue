@@ -4,7 +4,7 @@
       <el-button size="small" text :icon="IconRefresh" :loading="loading" :disabled="busy" @click="reload">{{ translate("刷新") }}</el-button>
       <el-button size="small" type="primary" :icon="IconPlus" :disabled="busy || !loaded" @click="openProvider()">{{ translate("添加供应商") }}</el-button>
     </div>
-    <p class="pageDescription">{{ translate("登录 Toonflow 即可同步文本和媒体模型，其他供应商按分类添加。连接后，在「模型路由」选择成员可用的模型。") }}</p>
+    <p class="pageDescription">{{ translate("登录 hjTV 即可同步文本和媒体模型，其他供应商按分类添加。连接后，在「模型路由」选择成员可用的模型。") }}</p>
     <el-alert v-if="requestError" :title="requestError" type="error" :closable="false" showIcon />
     <el-tabs v-model="activeTab" class="kindTabs">
       <el-tab-pane :label="translate('文本供应商')" name="text" />
@@ -15,13 +15,13 @@
       <routeLink v-if="cloudModelCount || tabProviders.some(item => item.models.length)" :to="{ name: 'multiTenantModels' }">{{ translate("前往模型路由") }}</routeLink>
     </div>
     <section v-loading="loading" class="providerList" :aria-busy="loading">
-      <!-- 文本和媒体共用站点的 Toonflow 授权。 -->
+      <!-- 文本和媒体共用站点的 hjTV 授权。 -->
       <el-card v-if="showOfficial" class="officialProvider" shadow="never">
         <div class="officialContent">
           <div class="officialMark" aria-hidden="true"><img class="officialLogo" :src="toonflowLogo" alt="" /></div>
           <div class="officialInfo">
             <div class="officialHeading">
-              <el-text class="officialName" tag="strong">Toonflow</el-text>
+              <el-text class="officialName" tag="strong">hjTV</el-text>
               <el-tag size="small" type="success" effect="dark">{{ translate("官方") }}</el-tag>
             </div>
             <div class="officialMeta">
@@ -31,7 +31,7 @@
           </div>
           <el-space wrap>
             <el-button v-if="cloudConfigured" plain :icon="IconRefresh" :disabled="busy || !loaded" :loading="cloudSaving && !cloudVisible" @click="syncCloud()">{{ translate("同步模型") }}</el-button>
-            <el-button type="primary" :plain="cloudConfigured" :disabled="busy || !loaded" @click="openCloud">{{ cloudConfigured ? translate("重新登录") : translate("登录 Toonflow") }}</el-button>
+            <el-button type="primary" :plain="cloudConfigured" :disabled="busy || !loaded" @click="openCloud">{{ cloudConfigured ? translate("重新登录") : translate("登录 hjTV") }}</el-button>
           </el-space>
         </div>
       </el-card>
@@ -65,7 +65,7 @@
         <el-button link type="primary" @click="search = ''">{{ translate("清空搜索") }}</el-button>
       </p>
     </section>
-    <el-dialog v-model="cloudVisible" :title="translate('登录 Toonflow 账号')" width="min(420px, calc(100vw - 32px))" alignCenter appendToBody destroyOnClose
+    <el-dialog v-model="cloudVisible" :title="translate('登录 hjTV 账号')" width="min(420px, calc(100vw - 32px))" alignCenter appendToBody destroyOnClose
       :closeOnClickModal="false" :closeOnPressEscape="!cloudSaving" :showClose="!cloudSaving" @close="clearCloudLogin">
       <p class="cloudNote">{{ cloudConfigured ? translate("同步成功后，团队将使用本次登录账号的额度。同步失败会保留原授权。") : translate("登录后同步文本和媒体模型。团队调用时会消耗此账号的额度。") }}</p>
       <el-alert v-if="cloudError" class="cloudError" :title="cloudError" type="error" :closable="false" showIcon />
@@ -155,7 +155,7 @@ const search = ref("");
 const tabProviders = computed(() => providers.value.filter(provider => provider.kind === activeTab.value));
 const keyword = computed(() => search.value.trim().toLocaleLowerCase());
 const matches = (value: string) => value.toLocaleLowerCase().includes(keyword.value);
-const showOfficial = computed(() => matches("Toonflow") || matches(translate("官方"))
+const showOfficial = computed(() => matches("hjTV") || matches(translate("官方"))
   || cloudModels.value.some(item => item.target === "toonflowCloud" && (item.type === "text") === (activeTab.value === "text") && (matches(item.modelId) || matches(item.label))));
 const visibleProviders = computed(() => tabProviders.value.filter(item => matches(item.id) || matches(item.label)
   || item.models.some(model => matches(model.id) || matches(model.label))));
@@ -347,7 +347,7 @@ onBeforeUnmount(() => { closeReloadPrompt?.(); controller.abort(); clearCloudLog
   }
   .noMatch { text-align: center; color: var(--el-text-color-secondary); }
   .kindTabs { margin-bottom: -12px; :deep(.el-tabs__header) { margin: 0; } }
-  // 照单机的 Toonflow 官方供应商卡片（toonflowProviderCard）。
+  // 照单机的 hjTV 官方供应商卡片（toonflowProviderCard）。
   .officialProvider {
     --el-card-padding: 20px;
     margin-bottom: 16px;

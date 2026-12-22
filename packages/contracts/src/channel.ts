@@ -228,7 +228,6 @@ export type ModelData = {
   billing: ModelBilling;
 };
 
-export type Sponsor = { id: number; name: string; logoUrl: string; readme: string };
 export type HomeAdvertisement = {
   title: string;
   content: string;
@@ -329,6 +328,5 @@ export interface Channel {
   getExploreDownload(projectId: string, options?: RequestOptions): Promise<{ downloadUrl: string }>;
   getExploreUploadSignature(params: ExploreUploadSignatureParams, options: AuthenticatedOptions): Promise<ExploreUploadSignature>;
   uploadExploreProject(params: UploadExploreProjectParams, options: AuthenticatedOptions): Promise<ExploreSubmission>;
-  getSponsorList(options?: RequestOptions): Promise<Sponsor[]>;
   getAdvertisements(options?: RequestOptions): Promise<HomeAdvertisements>;
 }

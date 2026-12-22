@@ -27,7 +27,7 @@ export const teamSchema = z.strictObject({
   description: z.string().trim().min(1).max(4000),
   version: z.string().trim().min(1).max(100),
   author: z.string().trim().max(100),
-  github: z.string().max(2048).refine(value => !value || (URL.canParse(value) && new URL(value).origin === "https://github.com" && !new URL(value).username && !new URL(value).password), "GitHub 地址无效"),
+  github: z.string().max(2048).refine(value => !value || (URL.canParse(value) && new URL(value).origin === "https://github.com" && !new URL(value).username && !new URL(value).password), "项目主页地址无效"),
   entry: teamNameSchema,
   members: z.record(teamNameSchema, memberSchema).refine(members => Object.keys(members).length > 0 && Object.keys(members).length <= 64, "团队需要 1 至 64 位成员"),
   tools: z.record(teamNameSchema, z.record(z.string(), z.json())).optional(),

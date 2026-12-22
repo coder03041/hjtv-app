@@ -93,7 +93,7 @@ const currentSource = computed(() => generatedSource.value || initialSource.valu
 const fileName = computed(() => `${/\bname:\s*["']([a-z][a-zA-Z0-9]*)["']/.exec(currentSource.value)?.[1] ?? "driver"}.storage.ts`);
 const agentPrompt = computed(() => `${driverPrompt}
 
-当前环境是 Toonflow 内置的驱动生成助手。上文「三、交付」不适用于当前环境，以下规则替代外部 AI 的交付和操作方式：
+当前环境是 hjTV 内置的驱动生成助手。上文「三、交付」不适用于当前环境，以下规则替代外部 AI 的交付和操作方式：
 - 使用 browser 工具直接读取我提供的链接和相关的接口文档，提取鉴权方式、请求与响应格式、条件写入和分页的做法；资料已经存在就自己读，不让我抄写。我明确要求代找文档时可以定向搜索这家服务的官方文档；不根据搜索摘要或印象生成代码。
 - 当前聊天只接收文字，可以粘贴请求示例。需要提问时每次只问一件事，askUser 不可用就正常在对话中提问。
 - 我能看到右侧的浏览器画面。遇到登录、验证码或需要人工操作时，说明可以暂停后点击画面操作；不索取或代填密码、验证码和真实密钥，不读取或导出 Cookie、令牌等登录凭据。人工操作完成后重新读取页面，不复用旧的元素引用。

@@ -4,7 +4,7 @@
       <header class="authHeader">
         <h1 id="authTitle">
           <span v-if="logoUrl" class="authLogo"><img :class="{ customLogo }" :src="logoUrl" alt="" /></span>
-          <span class="brandName">{{ siteName || "Toonflow" }}</span>
+          <span class="brandName">{{ siteName || "hjTV" }}</span>
         </h1>
         <el-segmented v-if="registrationEnabled" class="authTabs" :modelValue="mode" :options="authOptions" :disabled="busy"
           :ariaLabel="translate('登录或注册')" block @update:modelValue="switchMode" />

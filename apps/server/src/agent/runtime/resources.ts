@@ -13,7 +13,7 @@ import { getRuntimePlatform } from "@/lib/platform";
 // ACT: 动态加载，与 control.ts 引用生成任务的方式相同，避免启动时多租户适配层与 Agent 运行时循环引用。
 async function readSiteName() {
   const { getCapability } = await import("@/utils/multiTenant/registry");
-  return getCapability<{ readSiteName(): Promise<string> }>("site.brand")?.readSiteName() ?? "Toonflow";
+  return getCapability<{ readSiteName(): Promise<string> }>("site.brand")?.readSiteName() ?? "hjTV";
 }
 
 export async function createAgentResources(cwd: string, tools: ToolDefinition[], settings = SettingsManager.inMemory(), instructions = "") {

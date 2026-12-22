@@ -40,7 +40,7 @@
 </div>
 
 <p align="center">
-<a href="https://github.com/HBAI-Ltd/汇境TV-app/releases">ਡਾਊਨਲੋਡ</a> ·
+<a href="https://gitee.com/HBAI-Ltd/Toonflow-app/releases">ਡਾਊਨਲੋਡ</a> ·
 <a href="https://qcn7xdsqgc4z.feishu.cn/docx/RXFqdgR2Xo0dXZxGfd0cZCGgnwf">ਵਰਤੋਂ ਗਾਈਡ</a> ·
 <a href="https://api.汇境TV.net/console/plugIn">ਪਲੱਗਇਨ ਮਾਰਕੀਟਪਲੇਸ</a> ·
 <a href="https://qcn7xdsqgc4z.feishu.cn/docx/KNBNd9naqolsy6xjAOCcEAkqnRd">ਡਿਵੈਲਪਰ ਦਸਤਾਵੇਜ਼</a> ·
@@ -187,11 +187,11 @@
 
 ### ਐਪ ਸਥਾਪਨਾ
 
-| ਓਪਰੇਟਿੰਗ ਸਿਸਟਮ | GitHub |
+| ਓਪਰੇਟਿੰਗ ਸਿਸਟਮ | 官方 |
 | --- | --- |
-| Windows | [ਰਿਲੀਜ਼](https://github.com/HBAI-Ltd/汇境TV-app/releases) |
-| macOS | [ਰਿਲੀਜ਼](https://github.com/HBAI-Ltd/汇境TV-app/releases) |
-| Android ARM64 | [APK ਡਾਊਨਲੋਡ](https://github.com/HBAI-Ltd/汇境TV-app/releases/latest) |
+| Windows | [ਰਿਲੀਜ਼](https://gitee.com/HBAI-Ltd/Toonflow-app/releases) |
+| macOS | [ਰਿਲੀਜ਼](https://gitee.com/HBAI-Ltd/Toonflow-app/releases) |
+| Android ARM64 | [APK ਡਾਊਨਲੋਡ](https://gitee.com/HBAI-Ltd/Toonflow-app/releases/latest) |
 
 Android ਐਪ ਸਿਰਫ਼ ARM64 ਡਿਵਾਈਸਾਂ ਦਾ ਸਮਰਥਨ ਕਰਦੀ ਹੈ। ਰਿਲੀਜ਼ ਪੰਨੇ ਤੋਂ `汇境TV-VERSION-android-arm64.apk` ਡਾਊਨਲੋਡ ਕਰਕੇ ਇੰਸਟਾਲ ਕਰੋ। ਇਸ ਵਿੱਚ ਸਥਾਨਕ Bun ਬੈਕਐਂਡ ਸ਼ਾਮਲ ਹੈ ਅਤੇ ਇਹ ਸੁਤੰਤਰ ਤੌਰ 'ਤੇ ਚੱਲ ਸਕਦੀ ਹੈ। ਹੋਮ ਪੰਨੇ ਉੱਤੇ «ਡਿਵਾਈਸ ਕਨੈਕਸ਼ਨ» ਰਾਹੀਂ QR ਕੋਡ ਸਕੈਨ ਕਰਕੇ ਜਾਂ ਜਾਣਕਾਰੀ ਭਰ ਕੇ ਸਥਾਨਕ ਨੈੱਟਵਰਕ ਜਾਂ ਇੰਟਰਨੈੱਟ ਉੱਤੇ ਸ਼ੇਅਰਿੰਗ ਚਾਲੂ ਵਾਲੇ ਕੰਪਿਊਟਰ ਜਾਂ ਬੈਕਐਂਡ ਨਾਲ ਵੀ ਜੁੜ ਸਕਦੇ ਹੋ।
 
@@ -242,7 +242,7 @@ sudo spctl --master-disable
 ਸਰੋਤ ਨੂੰ ਕਲੋਨ ਕਰੋ ਅਤੇ ਰਿਪੋਜ਼ਟਰੀ ਰੂਟ ਵਿੱਚ ਹੇਠਾਂ ਚਲਾਓ:
 
 ```sh
-git clone https://github.com/HBAI-Ltd/汇境TV-app.git
+git clone https://gitee.com/HBAI-Ltd/Toonflow-app.git
 cd 汇境TV-app
 docker compose up -d --build
 ```
@@ -296,7 +296,7 @@ bun --version
 ਸਰੋਤ ਨੂੰ ਕਲੋਨ ਕਰੋ ਅਤੇ ਸੇਵਾ ਸ਼ੁਰੂ ਕਰੋ:
 
 ```sh
-git clone https://github.com/HBAI-Ltd/汇境TV-app.git
+git clone https://gitee.com/HBAI-Ltd/Toonflow-app.git
 cd 汇境TV-app
 bun install --frozen-lockfile
 

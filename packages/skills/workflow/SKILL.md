@@ -5,7 +5,6 @@ metadata:
  version: "4.2.0"
  displayName: 视频制作工作流
  author: 汇境TV
- github: https://github.com/HBAI-Ltd/汇境TV-app
 ---
 
 # 视频制作工作流

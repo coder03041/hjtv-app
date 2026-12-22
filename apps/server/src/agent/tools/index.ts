@@ -59,7 +59,7 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
     requireWorkspace();
     signal?.throwIfAborted();
     if (!isMultiTenantEnabled()) return generateMedia(cwd, mediaType, request, signal);
-    if (!actor) throw Object.assign(new Error("请先登录 Toonflow"), { status: 401 });
+    if (!actor) throw Object.assign(new Error("请先登录 hjTV"), { status: 401 });
     const taskId = crypto.randomUUID();
     await mediaTasks.start(cwd, taskId, mediaType, request, {}, actor);
     return mediaTasks.wait(cwd, taskId, actor, signal);
@@ -219,7 +219,7 @@ export async function createAgentTools(cwd: string, canvas?: CanvasContext, ques
   const context = createAgentToolContext(cwd, {}, canvas, question);
   type Source = { kind: "node" | "tool" | "mcp"; name: string; revision: string; loadError?: string };
   const batches: { source: Source; definitions: ToolDefinition[] }[] = [];
-  const owners = new Map<string, string[]>(tools.map(tool => [tool.name, ["Toonflow"]]));
+  const owners = new Map<string, string[]>(tools.map(tool => [tool.name, ["hjTV"]]));
   function report(source: Source, message = "") {
     if (source.kind === "mcp") {
       if (message) console.warn("MCP", message);

@@ -57,7 +57,7 @@ async function run() {
       configRules: manifest.configRules, localModels: manifest.localModels, version, readme };
     if (metadata.github) {
       const url = new URL(metadata.github);
-      if (url.origin !== "https://github.com" || url.username || url.password) throw new Error("GitHub 地址必须是 https://github.com 下的地址");
+      if (url.origin !== "https://github.com" || url.username || url.password) throw new Error("项目主页地址无效");
     }
     const { code } = await buildBrowser(root, sdkModules, manifest);
     await mkdir(outDir, { recursive: true });

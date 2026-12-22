@@ -82,7 +82,6 @@
         <p v-if="skill.securityGrade === 'caution'" class="cautionNote">{{ translate("安全评级为 CAUTION，使用前建议查阅安全审计报告") }}</p>
         <footer class="skillFooter">
           <el-button class="ideaButton" @click="useSkill(skill)">{{ translate("用此思路启动创作") }}</el-button>
-          <a class="skillLink" :href="skill.url" target="_blank" rel="noopener noreferrer">GitHub<icon-arrow-up-right :size="13" aria-hidden="true" /></a>
           <a v-if="skill.securityGrade === 'caution' && skill.auditUrl" class="skillLink caution" :href="skill.auditUrl" target="_blank" rel="noopener noreferrer">{{ translate("安全审计") }}</a>
         </footer>
       </article>
@@ -98,7 +97,7 @@
 import { translate } from "@toonflow/i18n/vue";
 import { onBeforeUnmount, ref, watch } from "vue";
 import { ElMessageBox } from "element-plus";
-import { IconArrowUpRight, IconSearch, IconStar } from "@tabler/icons-vue";
+import { IconSearch, IconStar } from "@tabler/icons-vue";
 import http from "@/lib/http";
 
 type VideoSkillCategory = {
@@ -266,7 +265,6 @@ async function useSkill(skill: VideoSkillCatalogItem) {
   const prompt = [
     `请参考视频技能「${skill.repoFullName}」的核心方法论，帮我完成一支爆款短视频。`,
     `【技能名称】${skill.repoFullName}`,
-    `【仓库地址】${skill.url}`,
     `【适用场景】${skill.descriptionZh}`,
     `【核心方法论】${methodology}`,
     "请先给出可执行的创作方案与分镜节奏，再进入制作。",

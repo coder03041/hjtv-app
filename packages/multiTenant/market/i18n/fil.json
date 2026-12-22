@@ -13,7 +13,7 @@
   "撤回投稿": "Pag-aalis ang submission",
   "撤销修改": "Ang mga pagbabago ay mag-anulungan",
   "成员发布的作品在这里审核；通过后出现在探索页。": "Ang mga sumusunod ng mga tagapag-anong ay nag-anong dito. ang mga trabaho na may mga homologation ay nag-anaman sa Pag-anong.",
-  "成员在本站投稿，管理员审核通过后展示。首页不显示云端广告与赞助。": "Ang mga tagapag-aalok ay nagbibigay ng mga trabaho sa site. Ang mga submissions ay nagbibigay sa mga mag-aalok pagkatapos ng isang administrator ay mag-aalok. Ang mga homepage ay hindi nagbibigay ng Toonflow Cloud ads o sponsorings.",
+  "成员在本站投稿，管理员审核通过后展示。首页不显示云端广告与赞助。": "Ang mga tagapag-aalok ay nagbibigay ng mga trabaho sa site. Ang mga submissions ay nagbibigay sa mga mag-aalok pagkatapos ng isang administrator ay mag-aalok. Ang mga homepage ay hindi nagbibigay ng hjTV Cloud ads o sponsorings.",
   "读取列表失败": "Ang listahan ay hindi na",
   "读取数据来源失败": "Ang data source ay hindi na",
   "读取投稿失败，请重试": "Hindi mo na mag-load ng mga submissions. try again.",
@@ -51,5 +51,5 @@
   "作品审核": "Mga review ng submission",
   "作品已提交，等待审核。可在“我的投稿”查看审核结果": "I-submitted for review. check ang resulta sa My Submissions.",
   "作品状态": "Mga Status ng trabaho",
-  "Toonflow 云端": "Toonflow Cloud"
+  "hjTV 云端": "hjTV Cloud"
 }

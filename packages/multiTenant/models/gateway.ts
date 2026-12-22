@@ -150,9 +150,9 @@ export function createModelGateway<Upstreams extends ModelMap, Catalogs extends 
 
   async function readCloud(revision: number): Promise<Cloud> {
     const raw = await routeAccess(() => routing.readCloud(revision));
-    if (!raw) fail("请先配置平台 Toonflow 云端凭据", 503);
+    if (!raw) fail("请先配置平台 hjTV 云端凭据", 503);
     try { return options.cloud.parse(raw); }
-    catch { fail("平台 Toonflow 云端配置无效", 503); }
+    catch { fail("平台 hjTV 云端配置无效", 503); }
   }
 
   // 解析与保存时把宿主给出的具体原因（源码语法、供应商 ID、配置校验等）原样交给页面；
@@ -292,7 +292,7 @@ export function createModelGateway<Upstreams extends ModelMap, Catalogs extends 
 
   // 只包住准入和预占，不包住上游执行或结算。公开的事件数据不含模型参数、提示词和上游配置。
   function admit<T>(route: ModelRoute, context: ModelRequestContext, platformFunded: boolean, action: () => Promise<T>) {
-    if (!context.actor) fail("请先登录 Toonflow", 401);
+    if (!context.actor) fail("请先登录 hjTV", 401);
     if (!options.runEvent) return action();
     return options.runEvent("model.request", {
       requestId: context.requestId, userId: context.actor.id, projectId: context.projectId,
@@ -303,7 +303,7 @@ export function createModelGateway<Upstreams extends ModelMap, Catalogs extends 
   async function reserve<K extends ModelType>(execution: ModelExecution<Upstreams[K]>, context: ModelRequestContext, billing: ReturnType<typeof options.billing>) {
     if (!options.enabled()) fail("多租户模型路由尚未开启", 403);
     const input = contextSchema.parse(context);
-    if (!input.actor) fail("请先登录 Toonflow", 401);
+    if (!input.actor) fail("请先登录 hjTV", 401);
     const route = modelRouteSchema.parse(execution.route);
     const revision = revisionSchema.parse(execution.revision);
     const adapter = options.adapters[route.type as K];
@@ -393,7 +393,7 @@ export function createModelGateway<Upstreams extends ModelMap, Catalogs extends 
         continue;
       }
       availability[route.id] = "available";
-      catalog.push({ ...attributes, providerId: "multiTenant", providerLabel: "Toonflow", routeId: route.id, modelId: getPublicModelId(route),
+      catalog.push({ ...attributes, providerId: "multiTenant", providerLabel: "hjTV", routeId: route.id, modelId: getPublicModelId(route),
         label: route.label, ...(plan ? { salePrice: plan.value, priceLabel: plan.label } : { supportsPrice: false }) });
     }
     return { catalog, availability };
@@ -485,14 +485,14 @@ export function createModelGateway<Upstreams extends ModelMap, Catalogs extends 
       const revision = modelRoutingRevisionSchema.parse(expectedRevision);
       const current = await read();
       if (current.revision !== revision) fail("模型路由已被更新，请重新加载后再保存", 409);
-      if (!login && !current.cloudConfigured) fail("请先登录 Toonflow 账号");
+      if (!login && !current.cloudConfigured) fail("请先登录 hjTV 账号");
       signal?.throwIfAborted();
       const token = login ? await login() : (await readCloud(revision)).accountToken;
       const accountToken = z.string().trim().min(1).max(16384).parse(token);
       signal?.throwIfAborted();
-      let cloud = await access(() => options.cloud.load(accountToken, signal), "平台 Toonflow 云端配置获取失败");
+      let cloud = await access(() => options.cloud.load(accountToken, signal), "平台 hjTV 云端配置获取失败");
       try { cloud = options.cloud.parse(cloud); }
-      catch { fail("平台 Toonflow 云端配置无效", 502); }
+      catch { fail("平台 hjTV 云端配置无效", 502); }
       signal?.throwIfAborted();
       const saved = await routeAccess(() => routing.saveCloud(JSON.parse(JSON.stringify(cloud)), revision));
       return { revision: saved.revision, cloudConfigured: saved.cloudConfigured };

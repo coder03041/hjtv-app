@@ -63,7 +63,7 @@
       <div class="settingHeader">
         <div class="settingInfo">
           <h3 id="collabNameTitle">协作显示名称</h3>
-          <p class="description">多人协作时显示在光标旁的名称。留空时使用 Toonflow 账号名称，未登录时使用电脑名称。</p>
+          <p class="description">多人协作时显示在光标旁的名称。留空时使用 hjTV 账号名称，未登录时使用电脑名称。</p>
         </div>
         <el-input
           :modelValue="collabNameDraft ?? generalSettings.collabName"

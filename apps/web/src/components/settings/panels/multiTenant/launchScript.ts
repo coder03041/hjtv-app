@@ -96,7 +96,7 @@ checksum="$archive.sha256"
   // 先解析一次 latest，后续两个文件锁定同一个发布标签。镜像的校验值从独立线路获取。
   const mirrors = source === "github" ? [""] : [source === "ghFast" ? prefixes.ghProxyNet : prefixes.ghFast, "https://gh-proxy.org/", ""];
   const urls = mirrors.map(prefix => `"${prefix}${releases}"`).join(" ");
-  return `echo "正在获取 Toonflow 最新正式版…"
+  return `echo "正在获取 hjTV 最新正式版…"
 sources=(${urls})
 version=""
 tag=$(curl --proto '=https' -fsS --connect-timeout 5 --max-time 10 -o /dev/null -w '%{redirect_url}' "${releases}/latest") || tag=""
@@ -173,7 +173,7 @@ function dockerBaseImage(registry: string) {
 
 export function launchScript(options: LaunchOptions, source: SiteSource, registry: string) {
   const { database, storage, system, target, network, environment } = options;
-  if (system !== "linux" || (target !== "server" && !(target === "here" && environment === "docker"))) throw new Error("请在目标电脑上打开 Toonflow");
+  if (system !== "linux" || (target !== "server" && !(target === "here" && environment === "docker"))) throw new Error("请在目标电脑上打开 hjTV");
   if (source !== "local" && !Object.hasOwn(prefixes, source)) throw new Error("下载源无效");
   if (![database.name, storage.name].every(name => /^[a-z][a-zA-Z0-9]{0,95}$/.test(name))) throw new Error("驱动名称无效");
   const docker = environment === "docker";

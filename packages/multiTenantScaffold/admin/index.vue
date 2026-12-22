@@ -185,7 +185,7 @@ const props = defineProps<{
 const emit = defineEmits<{ authenticated: []; changePassword: []; loggedOut: []; siteChanged: [site: SiteInfo] }>();
 const route = useRoute();
 const router = useRouter();
-const brandName = computed(() => props.siteName || "Toonflow");
+const brandName = computed(() => props.siteName || "hjTV");
 const sidebarCollapsed = ref(false);
 const narrowScreen = window.matchMedia("(max-width: 760px)");
 const narrow = ref(narrowScreen.matches);

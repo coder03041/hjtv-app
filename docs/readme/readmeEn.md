@@ -40,7 +40,7 @@
 </div>
 
 <p align="center">
-  <a href="https://github.com/HBAI-Ltd/汇境TV-app/releases">Download</a> ·
+  <a href="https://gitee.com/HBAI-Ltd/Toonflow-app/releases">Download</a> ·
   <a href="https://qcn7xdsqgc4z.feishu.cn/docx/RXFqdgR2Xo0dXZxGfd0cZCGgnwf">User Guide</a> ·
   <a href="https://api.汇境TV.net/console/plugIn">Plugin Marketplace</a> ·
   <a href="https://qcn7xdsqgc4z.feishu.cn/docx/KNBNd9naqolsy6xjAOCcEAkqnRd">Developer Documentation</a> ·
@@ -187,11 +187,11 @@ More plugins in the [web plugin market](https://api.汇境TV.net/console/plugIn)
 
 ### Client Installation
 
-| Operating System | GitHub |
+| Operating System | 官方 |
 | --- | --- |
-| Windows | [Release](https://github.com/HBAI-Ltd/汇境TV-app/releases) |
-| macOS | [Release](https://github.com/HBAI-Ltd/汇境TV-app/releases) |
-| Android ARM64 | [Download APK](https://github.com/HBAI-Ltd/汇境TV-app/releases/latest) |
+| Windows | [Release](https://gitee.com/HBAI-Ltd/Toonflow-app/releases) |
+| macOS | [Release](https://gitee.com/HBAI-Ltd/Toonflow-app/releases) |
+| Android ARM64 | [Download APK](https://gitee.com/HBAI-Ltd/Toonflow-app/releases/latest) |
 
 The Android app supports ARM64 devices only. Download and install `汇境TV-VERSION-android-arm64.apk` from the release page. It includes a local Bun backend and can run independently, or use Device Link on the home page to scan a QR code or manually connect to a computer or remote backend with sharing enabled, over a local network or the internet.
 
@@ -242,7 +242,7 @@ Install Git, [Docker Engine](https://docs.docker.com/engine/install/), and Docke
 Clone the source and run the following in the repository root:
 
 ```sh
-git clone https://github.com/HBAI-Ltd/汇境TV-app.git
+git clone https://gitee.com/HBAI-Ltd/Toonflow-app.git
 cd 汇境TV-app
 docker compose up -d --build
 ```
@@ -296,7 +296,7 @@ bun --version
 Clone the source and start the service:
 
 ```sh
-git clone https://github.com/HBAI-Ltd/汇境TV-app.git
+git clone https://gitee.com/HBAI-Ltd/Toonflow-app.git
 cd 汇境TV-app
 bun install --frozen-lockfile
 

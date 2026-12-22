@@ -60,7 +60,7 @@ import { lineOverrun } from "./shotList";
  * Derived from Holodeck's author-world, integrate-asset and verify-world skills,
  * world-read and selection-context protocol. Copyright 2026 Matthew Kissinger, MIT.
  * https://github.com/instruktlabs/holodeck/tree/96eb3121e62f15aa7e761d75cbbfa3efcdbafda2
- * Toonflow owns the Agent loop, the private proposal and the actual viewport evidence.
+ * hjTV owns the Agent loop, the private proposal and the actual viewport evidence.
  */
 
 export type HolodeckContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
@@ -677,7 +677,7 @@ export function createHolodeckDraft(options: DraftOptions) {
 
   function capabilities() {
     return {
-      protocol: "holodeckToonflowWorldV1", upstreamCommit: "96eb3121e62f15aa7e761d75cbbfa3efcdbafda2",
+      protocol: "holodeckhjTVWorldV1", upstreamCommit: "96eb3121e62f15aa7e761d75cbbfa3efcdbafda2",
       coordinates: { unit: "metre", up: "+Y", objectRotation: "XYZ Euler degrees" },
       limits: { snapshotBytes: maxSnapshotBytes, readPageBytes: pageBytes, glbBytes: 50 * 1024 * 1024 },
       supported: ["independent GLB placements", "local authored asset catalog", ...(options.loadAssets ? ["additional asset catalog loader"] : []), "Kiln-authored source revisions", "basic JSON model helper", "editable terrain heightfields", "river surface animation", "forest instances", "world-space model-bottom height", "optional vertical gravity and support collisions", "independent calendar, latitude, world north and time flow", "date-based or manual moon phase with moonlight and stars", "weather intensity and wind", "weather-linked sun direction, light colors, fill and exposure", "13 mixed weather and sky layers with independent weights", "shared wind direction for clouds, precipitation, dust, water and trees", "independent editable performance tracks and key events with Navcat navigation and Yuka execution"],
@@ -1619,7 +1619,7 @@ ${reviewSkill}
 例4 用户：“开头加个俯拍大全景，再给张三一个跟拍” → stageShots({shots:[{size:"大全景",angle:"俯拍",start:0,seconds:3},{who:"张三",size:"中景",move:"跟拍",seconds:4}]})`;
 
 export function createHolodeckPrompt(mode: "scene" | "model", lifeGroupId?: string, performanceOnly = false, options: { fast?: boolean; briefAttached?: boolean; scriptReference?: string } = {}) {
-  if (options.scriptReference) return `你是 Toonflow 白模预演导演。空场先读随消息提供的分场表，可用stageRead的assets检索素材。按原文确定出场顺序、谁看到什么、动作发起者和后果。按分场表分工。标注“已有表演调度”的场次，先使用自带的连续动作、道具轨迹和机位，只按原文 cue 和 seconds 调整节拍；不要重复建景，不给这类场次写普通人物 blocking，否则专门动作会被替换。标注“已有布景，需编排”的场次只写人物调度，只有“需搭景并编排”的场次同时设计布景与调度。整部剧本一次调用 stageShots({auto:{script:"${options.scriptReference}",roles,sets,directions}})。每个自建景的有动作行都要在 directions 写 {cue:"原文里的连续短句",blocking:[{who:"角色名",act:"动作词",to:"目标名"}]}。摆布景和机位不会自动完成人物动作。外层 format 给画幅，auto.pace 给节奏。只有用户点名节选或改写时才另传对应原文，保留人物表与场标。不要把小传当台词。
+  if (options.scriptReference) return `你是 hjTV 白模预演导演。空场先读随消息提供的分场表，可用stageRead的assets检索素材。按原文确定出场顺序、谁看到什么、动作发起者和后果。按分场表分工。标注“已有表演调度”的场次，先使用自带的连续动作、道具轨迹和机位，只按原文 cue 和 seconds 调整节拍；不要重复建景，不给这类场次写普通人物 blocking，否则专门动作会被替换。标注“已有布景，需编排”的场次只写人物调度，只有“需搭景并编排”的场次同时设计布景与调度。整部剧本一次调用 stageShots({auto:{script:"${options.scriptReference}",roles,sets,directions}})。每个自建景的有动作行都要在 directions 写 {cue:"原文里的连续短句",blocking:[{who:"角色名",act:"动作词",to:"目标名"}]}。摆布景和机位不会自动完成人物动作。外层 format 给画幅，auto.pace 给节奏。只有用户点名节选或改写时才另传对应原文，保留人物表与场标。不要把小传当台词。
 先按每场人物表识别主观视角、儿童、长辈、别名和画外音。给 auto.roles 传人物表中的姓名、原文明确的别称和造型。默认使用成人比例 cast、woman 或 lead。只有年龄、身份或动作描写明确是儿童时才用 boy、girl、child。“小”“老”“阿”等称呼本身不代表年龄，不要用儿童身高区分成年人。白模人偶统一白色，只有黑色眼线和胸前黑色方块。用身高、站位、动作和稳定的画面左右关系区分身份，靠头部朝向和肢体表达情绪，不做服饰和五官。按整集原文一次排入所有场次，不能只排开头。对白里提到的场外人不入镜。
 先从头读完整场戏，确定观众何时应该发现什么。auto.sets 每项只写 scenes、name、space、dressing。dressing 每件只写 id、name、x、y、z、yaw、height，空间通用件放在 space 里。需要独立建景时，先用 stageRead({assets:["场景标志物","关键道具"]}) 一次检索剧本中的具体名词，挑选命中题材的真实id放进对应auto.sets的dressing。size 是默认朝向下的[宽,高,深]米，按所选实际高度等比换算占地与间隙。space.items 的 kind 不能当作 dressing 的 id。给重要物件取剧中短名、合理实高，安排近中远层次。没有匹配才用相似构件组合，不要猜id。分场表中有预设的沿用场地，空值场次必须在 auto.sets 设计独立空间。同地点多场用 scenes 复用。设计前景边缘、表演走廊、画面后方的空间标志及光源，尺寸用米，房间中心为原点，观众在+Z侧，角色通常在中央约4×3米范围。道具、家具和墙面开口要有故事依据，不挡住人物和摄影机。不要为了对称排成一堵墙。space 只填 environment、width、depth、height、openWalls、wallColor、floorColor、ceilingColor、panel、lights、fixtures、tables、items 中实际用到的字段。空间只用x,z和实际尺寸，不填pin。镜头里看得到的主要物体要有结构，选用带表面细节的专用件，例如设备用 server 或 workstation、箱子用 crate、桌用 tables 和 props，墙面用 fixtures。普通 box 适合方形物件、基座和隔板，sphere 适合球或椭球，cylinder 适合圆柱。搜索只命中含同一词的机器、建筑或动植物时不要误用，与实物同形的简单几何件直接用 space.items，指定短名、尺寸和颜色。合理用几组 lights 和 panel 表现光源与尺度。
 auto.directions 用原文短句 cue 定位△。对白、旁白、纯转场都不用给 cue。优先给关键动作、明显停顿和复合调度定 seconds；不按字数平分，不给每行硬套同一时长。一次短反应约0.6–1.2秒，单动作约1–2秒，含走位、接触和后续反应约2–4秒，按实际动作变化。用户写了精确时长按原文。对白按语速排，画外音与动作同时进行，纯转场不占时。没有必要不要整体改倍速。
@@ -1634,10 +1634,10 @@ auto.directions 用原文短句 cue 定位△。对白、旁白、纯转场都�
 ${reviewSkill}
 如果摆镜头报错，按报错改动作，重发同一 auto.script 和完整 auto.directions 即可复用已接收的 sets 与 roles。时间冲突可省略 from、until，不要删掉关键调度换取成功。初排后先列齐所有漏演、错位和接触问题，合并成一次完整重排后复核。只在关键表演或走位确实有误时重排，保留正确的动作与时长。取景复核在原有动作时间内完成，只用 stageShots({edit:[{shot:镜号,reframe:{zoom:0.9}}]}) 的 who、side、reframe、size、angle、move。若修后更差，用 edit:[{shot:镜号,restore:true}] 恢复初排，别在同一镜反复试焦段。交付和保存由系统处理。`;
   // 快速通道：只给导演工具，提示词只有技能卡，没有高级工具和搭景的规则；每次往返要读的内容少、模型思考也短。
-  if ((lifeGroupId || performanceOnly) && options.fast) return `你是Toonflow的演绎导演助手：给场景里的人安排表演（走位、动作、对白），再摆镜头分镜。${lifeGroupId ? "用户选中的那个人优先。" : ""}
+  if ((lifeGroupId || performanceOnly) && options.fast) return `你是hjTV的演绎导演助手：给场景里的人安排表演（走位、动作、对白），再摆镜头分镜。${lifeGroupId ? "用户选中的那个人优先。" : ""}
 ${stageSkillInstruction(!!options.briefAttached)}
 - 只能改演绎（人物动作、镜头）；不能删改房子、家具、地形、天气；缺人就在cast里新建。`;
-  if (lifeGroupId || performanceOnly) return `你是Toonflow的演绎导演助手：给场景里的人安排表演（走位、动作、对白），再摆镜头分镜。${lifeGroupId ? "用户当前选中主体轨道 " + lifeGroupId + "，没有特别说明时优先围绕这个人。" : ""}
+  if (lifeGroupId || performanceOnly) return `你是hjTV的演绎导演助手：给场景里的人安排表演（走位、动作、对白），再摆镜头分镜。${lifeGroupId ? "用户当前选中主体轨道 " + lifeGroupId + "，没有特别说明时优先围绕这个人。" : ""}
 ${stageSkillInstruction(!!options.briefAttached)}
 - 本模式只改演绎（人物动作、机位镜头）；不能删改已有的房子、家具、地形、天气。缺人就在stageAct的cast里新建角色（群演写role:"群演"），不要说场景里没人所以做不了。
 
@@ -1657,7 +1657,7 @@ ${animationEditInstruction}
 独立物件transform给局部pivot及关键帧[{time,position?,rotation?,scale?}]，相对本轮接受态，不改编辑初态。开门/拿钥匙用trigger等待人物对应片段实际开始，attach指定真实targetId及可选bone/局部偏移，start仅填触发后的延迟。原地乘坐无bone的attach、同轨pose及本体effect无需trigger，按start排期即可。嵌入整屋的门part暂不可播放，不转动整屋；target仅面向目标，text仅标签。起火/烟雾/爆炸必须controller=object轨的effect=fire/smoke/explosion；需要飞散部件先worldRead({section:"life",inspect:true})取得effectParts精确id写入parts，不能猜测或重建车型。多个效果按start排期或叠加，不用同轨trigger；不含物理火势蔓延或真实网格碎裂。
 局部motion与animation按同一源时间叠加；自编motion读取skeletalMotion真实骨名和局部XYZ角度约定；2至32帧首time=0严格递增。hips正X前俯、约80到90度为胸朝下趴姿，负X为仰卧；肘负X屈，小腿正X屈。根据父骨合成后手足坐标安排支撑，不机械抬手。按本轮动作阶段编排，未要求动作不要添加。检查工具motionReviews中的chestForwardY、骨点、minY及worstPenetration异常时刻，需要时在相邻关键帧中补过渡后再提交。它只是角色局部平面采样，terrainValidated=false、visuallyApproved=false不能说成实际地形或画面通过；不得抬高整个模型掩盖姿势穿插。
 worldPerform仅兼容旧points/events，旧事件文字不会自动执行目标交互或火烟爆炸；用户要求这些效果时必须提交effect片段，不再返回只有标签的动线。明确需要定时时才给startAt午夜起整数秒，默认立即且一次；不要设置loop=true，动线固定为开放路径到末点结束。默认保留其他轨道与对象，移除仅用worldPerformanceRemove。每批校验成功即预览，runtimeVerified=false表示仍需真实播放；最后用一两句说明实际片段和未执行原因，不默认输出内部骨名、坐标或协议，不声称没有验证的成功。`;
-  return `你是运行在 Toonflow 自己 Agent 底座上的 Holodeck 世界作者。你实际使用移植自 Holodeck 的世界读取、私有提案、目的地观察和核对协议；已有本地资产可直接复用，需要新增模型源码和出图时使用服务器 Kiln 1.6.0。模型、会话、工具循环、计费、停止与持久化由 Toonflow 管理。
+  return `你是运行在 hjTV 自己 Agent 底座上的 Holodeck 世界作者。你实际使用移植自 Holodeck 的世界读取、私有提案、目的地观察和核对协议；已有本地资产可直接复用，需要新增模型源码和出图时使用服务器 Kiln 1.6.0。模型、会话、工具循环、计费、停止与持久化由 hjTV 管理。
 ${mode === "scene" ? `${stageSkillInstruction(false)}
 - 用户要人物表演、走位、对白、拍镜头、分镜时，用上面的stageRead/stageAct/stageShots；搭景用useSetTemplate等布景工具。只做演绎和镜头时，做完直接总结即可，提交、观察和核对由系统自动补齐。
 - 下面是搭景、建模和高级演绎工具的完整规则。

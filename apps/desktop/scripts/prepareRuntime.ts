@@ -37,7 +37,7 @@ export default function prepareRuntime() {
   const sources = [
     { name: "国内镜像（npmmirror）", url: mirrorUrl },
     { name: "CNPM 备用线路", url: `https://r.cnpmjs.org/-/binary/bun/bun-v${catalog.version}/${archiveName}.zip` },
-    { name: "GitHub 官方源", url: archiveUrl },
+    { name: "官方源", url: archiveUrl },
     { name: "SourceForge 镜像", url: `https://downloads.sourceforge.net/project/bun.mirror/bun-v${catalog.version}/${archiveName}.zip` },
   ];
   const info = {

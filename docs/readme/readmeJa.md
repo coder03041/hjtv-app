@@ -40,7 +40,7 @@
 </div>
 
 <p align="center">
-  <a href="https://github.com/HBAI-Ltd/汇境TV-app/releases">デスクトップ版をダウンロード</a> ·
+  <a href="https://gitee.com/HBAI-Ltd/Toonflow-app/releases">デスクトップ版をダウンロード</a> ·
   <a href="https://qcn7xdsqgc4z.feishu.cn/docx/RXFqdgR2Xo0dXZxGfd0cZCGgnwf">ユーザーガイド</a> ·
   <a href="https://api.汇境TV.net/console/plugIn">プラグインマーケット</a> ·
   <a href="https://qcn7xdsqgc4z.feishu.cn/docx/KNBNd9naqolsy6xjAOCcEAkqnRd">開発者向けドキュメント</a> ·
@@ -187,11 +187,11 @@
 
 ### アプリのインストール
 
-| OS | GitHub |
+| OS | 官方 |
 | --- | --- |
-| Windows | [リリース](https://github.com/HBAI-Ltd/汇境TV-app/releases) |
-| macOS | [リリース](https://github.com/HBAI-Ltd/汇境TV-app/releases) |
-| Android ARM64 | [APK をダウンロード](https://github.com/HBAI-Ltd/汇境TV-app/releases/latest) |
+| Windows | [リリース](https://gitee.com/HBAI-Ltd/Toonflow-app/releases) |
+| macOS | [リリース](https://gitee.com/HBAI-Ltd/Toonflow-app/releases) |
+| Android ARM64 | [APK をダウンロード](https://gitee.com/HBAI-Ltd/Toonflow-app/releases/latest) |
 
 Android 版は ARM64 デバイスのみ対応しています。リリースページから `汇境TV-VERSION-android-arm64.apk` をダウンロードしてインストールしてください。ローカル Bun バックエンドを内蔵しており、単独で動作します。ホーム画面の「デバイス連携」から QR コードを読み取るか接続情報を手動入力して、共有が有効なパソコンや LAN・インターネット上のバックエンドにも接続できます。
 
@@ -242,7 +242,7 @@ sudo spctl --master-disable
 ソースコードをクローンし、リポジトリのルートディレクトリで実行します。
 
 ```sh
-git clone https://github.com/HBAI-Ltd/汇境TV-app.git
+git clone https://gitee.com/HBAI-Ltd/Toonflow-app.git
 cd 汇境TV-app
 docker compose up -d --build
 ```
@@ -296,7 +296,7 @@ bun --version
 ソースコードをクローンして起動します。
 
 ```sh
-git clone https://github.com/HBAI-Ltd/汇境TV-app.git
+git clone https://gitee.com/HBAI-Ltd/Toonflow-app.git
 cd 汇境TV-app
 bun install --frozen-lockfile
 

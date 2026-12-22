@@ -28,7 +28,7 @@
             <rect class="runtime" :class="{ docker }" x="-112" y="38" width="224" height="54" rx="9" />
             <g :transform="docker ? 'translate(-46 0)' : undefined">
               <image class="logo" :href="logo" x="-59" y="50" width="30" height="30" />
-              <text class="appName" x="17" y="71">Toonflow</text>
+              <text class="appName" x="17" y="71">hjTV</text>
             </g>
             <g v-if="docker" class="dockerLabel">
               <icon-brand-docker x="25" y="53" :size="24" stroke="1.7" />
@@ -112,7 +112,7 @@ const hostTransform = computed(() => {
   const y = (370 - hostHeight.value - 170 + (external.value.length ? 68 : 0)) / 2;
   return "translate(200px, " + y + "px)";
 });
-const description = computed(() => [hostName.value, docker.value && "Docker", "Toonflow",
+const description = computed(() => [hostName.value, docker.value && "Docker", "hjTV",
   ...services.value.map(item => item.label), connected.value && networkName.value, connected.value && translate("小伙伴的浏览器"),
 ].filter(Boolean).join(" · "));
 const hint = computed(() => {
@@ -121,7 +121,7 @@ const hint = computed(() => {
     if (deployment.target === "other") return translate("让那台电脑保持开机。站点启动后，你和小伙伴都可以通过浏览器访问，当前电脑仍保持单机模式。");
     return translate("向导会生成启动命令和文件。请拿到目标主机上运行，当前电脑会保持单机模式。");
   }
-  if (step === "environment" && docker.value) return translate("Docker 在主机里运行 Toonflow，小伙伴只需打开浏览器。");
+  if (step === "environment" && docker.value) return translate("Docker 在主机里运行 hjTV，小伙伴只需打开浏览器。");
   if (step === "database") return database?.external ? translate("主机连接外部数据库，统一保存账号和站点设置。") : translate("数据库保存账号和设置。小伙伴通过站点登录，无需安装数据库。");
   if (step === "storage") return storage?.external ? translate("主机将图片、视频和项目文件保存到所选的外部存储。") : translate("文件由主机统一管理，每个小伙伴都有独立的项目。");
   return internet.value ? translate("配置好公网入口后，请用外网设备打开站点网址，确认能看到登录页。")

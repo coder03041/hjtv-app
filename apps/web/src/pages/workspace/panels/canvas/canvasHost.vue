@@ -94,7 +94,7 @@ const presence = computed(() => {
     ? { canvas: panel.canvasId, cursor: panel.collabCursor, selected: panel.selectedNodeIds, connecting: panel.collabConnecting }
     : { canvas: "", cursor: null, selected: [], connecting: null });
 });
-// 团队成员名称由服务端提供。单机优先显示自定义名称，其次 Toonflow 账号名或电脑名。
+// 团队成员名称由服务端提供。单机优先显示自定义名称，其次 hjTV 账号名或电脑名。
 const collabName = computed(() => {
   if (publicWeb.value) return;
   const account = settings.value.toonflowAccount as { info?: { userName?: unknown } } | null | undefined;

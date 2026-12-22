@@ -3,9 +3,9 @@
     <div class="sourceRow">
       <label for="siteSource">站点包下载源</label>
       <el-select id="siteSource" v-model="source" :disabled="saving" aria-label="站点包下载源">
-        <el-option label="GitHub 官方源" value="github" />
-        <el-option label="GHFast 镜像" value="ghFast" />
-        <el-option label="GHProxy.net 镜像" value="ghProxyNet" />
+        <el-option label="官方源" value="github" />
+        <el-option label="镜像线路 1" value="ghFast" />
+        <el-option label="镜像线路 2" value="ghProxyNet" />
         <el-option label="提前上传站点包" value="local" />
       </el-select>
     </div>
@@ -66,7 +66,7 @@ const driverHint = computed(() => {
   return t`首次运行时，在主机终端填写 ${services} 的连接信息。启动文件中没有密码。`;
 });
 const script = computed(() => launchScript(props, source.value, registry.value));
-const fileName = "startToonflow.sh";
+const fileName = "starthjTV.sh";
 
 async function copy() {
   if (!script.value) return;

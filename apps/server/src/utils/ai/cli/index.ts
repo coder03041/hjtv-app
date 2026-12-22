@@ -21,7 +21,7 @@ type CliProcess = {
   adapter: CliAdapter;
   workspace: string;
   images: boolean;
-  /** CLI 支持删除会话时，用完即删，不在用户自己的 CLI 历史里留下 Toonflow 的每一步对话。 */
+  /** CLI 支持删除会话时，用完即删，不在用户自己的 CLI 历史里留下 hjTV 的每一步对话。 */
   deletable: boolean;
   /** CLI 通过 ACP 的鉴权状态通知报告了未登录。 */
   readonly signedOut: boolean;
@@ -47,9 +47,9 @@ function fail(message: string, status = 400): never {
   throw Object.assign(new Error(message), { status });
 }
 
-// 出现 Toonflow 以外的工具调用时结束整个进程所用的错误；detail 是工具标题。
+// 出现 hjTV 以外的工具调用时结束整个进程所用的错误；detail 是工具标题。
 function foreignTool(title: string) {
-  return Object.assign(new Error("CLI 调用了 Toonflow 以外的工具，已强制结束"), { detail: title });
+  return Object.assign(new Error("CLI 调用了 hjTV 以外的工具，已强制结束"), { detail: title });
 }
 
 // 带细节的错误按当前请求的语言组织文案；固定文案保持字典键，显示时再翻译。
@@ -59,7 +59,7 @@ function errorText(cause: unknown) {
   const detailed: Record<string, () => string> = {
     "CLI 进程已退出": () => t`CLI 进程已退出：${detail}`,
     "CLI 请求失败": () => t`CLI 请求失败：${detail}`,
-    "CLI 调用了 Toonflow 以外的工具，已强制结束": () => t`CLI 调用了 Toonflow 以外的工具 ${detail}，已强制结束`,
+    "CLI 调用了 hjTV 以外的工具，已强制结束": () => t`CLI 调用了 hjTV 以外的工具 ${detail}，已强制结束`,
     "CLI 未登录": () => {
       const adapter: CliAdapter = cliAdapters[detail as CliAdapterId];
       return adapter.loginHint ? t`请先登录 ${adapter.label}：${translateMessage(adapter.loginHint)}` : t`请先登录 ${adapter.label}`;
@@ -91,7 +91,7 @@ function findAdapter(id: string): CliAdapter {
 
 const flatChoices = (choices: ConfigChoice[] = []): ConfigChoice[] => choices.flatMap(item => item.options ? flatChoices(item.options) : [item]);
 
-// CLI 公布的推理强度选项转成模型的档位声明；对应不上 Toonflow 档位的选项（如“由供应商决定”）不显示，没有可选档位时为不支持。
+// CLI 公布的推理强度选项转成模型的档位声明；对应不上 hjTV 档位的选项（如“由供应商决定”）不显示，没有可选档位时为不支持。
 function reasoningEfforts(adapter: CliAdapter, options: ConfigOption[]): ReasoningEfforts {
   const efforts: Partial<Record<ThinkingLevel, string>> = {};
   for (const { value } of flatChoices(options.find(item => item.category === "thought_level")?.options)) {
@@ -174,7 +174,7 @@ function promptBlocks(body: WireBody, hasTools: boolean, toolName: (name: string
 const runs = new Map<string, BridgeRun>();
 let bridge: ReturnType<typeof Bun.serve> | undefined;
 
-// 仅监听本机回环地址的 MCP 桥：向 CLI 提供本次请求的工具定义，并在模型发起调用时交还给 Toonflow 执行。
+// 仅监听本机回环地址的 MCP 桥：向 CLI 提供本次请求的工具定义，并在模型发起调用时交还给 hjTV 执行。
 function bridgeUrl(runId: string) {
   bridge ??= Bun.serve({
     hostname: "127.0.0.1", port: 0, idleTimeout: 255,
@@ -195,7 +195,7 @@ function bridgeUrl(runId: string) {
       if (body.method === "tools/call") {
         run.call(body.params?.name ?? "", body.params?.arguments ?? {});
         // 立即回占位结果，让 CLI 接着发出同一步里的其余调用；收齐后会话即被取消，真实结果在下一次请求里提供。
-        const handoffPrompt = "调用已交由 Toonflow 执行，结果稍后提供";
+        const handoffPrompt = "调用已交由 hjTV 执行，结果稍后提供";
         return reply({ content: [{ type: "text", text: handoffPrompt }] });
       }
       return Response.json({ jsonrpc: "2.0", id: body.id, error: { code: -32601, message: "Method not found" } });
@@ -240,7 +240,7 @@ async function startProcess(adapter: CliAdapter, key: string, model: string, for
   children.add(child);
   const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
   const updates = new Map<string, (update: SessionUpdate) => void>();
-  // 已公布、尚未结束的 Toonflow 工具调用；权限请求只带调用 ID，据此判断。
+  // 已公布、尚未结束的 hjTV 工具调用；权限请求只带调用 ID，据此判断。
   const toonflowCalls = new Set<string>();
   let nextId = 1;
   let diagnostics = "";
@@ -286,7 +286,7 @@ async function startProcess(adapter: CliAdapter, key: string, model: string, for
         try { message = JSON.parse(line); } catch { continue; }
         if (message.method === "session/update") {
           const update = message.params?.update ?? {};
-          // CLI 自带工具可能不经权限请求就执行；一旦出现 Toonflow 以外的工具调用就立即结束整个进程，不让后续步骤继续。
+          // CLI 自带工具可能不经权限请求就执行；一旦出现 hjTV 以外的工具调用就立即结束整个进程，不让后续步骤继续。
           if (update.sessionUpdate === "tool_call" && adapter.toonflowTool(update) === undefined) {
             stop(foreignTool(update.title ?? ""));
             return;
@@ -295,7 +295,7 @@ async function startProcess(adapter: CliAdapter, key: string, model: string, for
           else if (update.sessionUpdate === "tool_call_update" && update.toolCallId && ["completed", "failed"].includes(update.status ?? "")) toonflowCalls.delete(update.toolCallId);
           updates.get(message.params?.sessionId ?? "")?.(update);
         } else if (message.method === "session/request_permission") {
-          // 只批准 Toonflow 经 MCP 桥提供的工具；CLI 自带或用户另装的工具一律拒绝，避免关闭与核查失效时被自动放行。
+          // 只批准 hjTV 经 MCP 桥提供的工具；CLI 自带或用户另装的工具一律拒绝，避免关闭与核查失效时被自动放行。
           const callId = message.params?.toolCall?.toolCallId ?? "";
           const allowed = toonflowCalls.delete(callId);
           const option = message.params?.options?.find(item => item.kind?.startsWith(allowed ? "allow" : "reject"));
@@ -459,7 +459,7 @@ export function streamCli(model: Model<Api>, context: Context, options?: SimpleS
       };
       const owner = cli;
       owner.updates.set(sessionId, update => {
-        // 适配器只凭 CLI 的报告认定 Toonflow 工具；每个执行完成的调用都要按工具名对上一次 MCP 桥实际收到的调用，
+        // 适配器只凭 CLI 的报告认定 hjTV 工具；每个执行完成的调用都要按工具名对上一次 MCP 桥实际收到的调用，
         // 对不上说明有别的工具冒用了名字，立即结束进程。
         if (update.sessionUpdate === "tool_call" && update.toolCallId) announcedTools.set(update.toolCallId, owner.adapter.toonflowTool(update) ?? "");
         if (update.sessionUpdate === "tool_call_update" && update.status === "completed" && announcedTools.has(update.toolCallId ?? "")) {
@@ -497,7 +497,7 @@ export function streamCli(model: Model<Api>, context: Context, options?: SimpleS
           stream.push({ type: "toolcall_delta", contentIndex, delta: JSON.stringify(call.arguments), partial: message });
           stream.push({ type: "toolcall_end", contentIndex, toolCall: call, partial: message });
         }
-        // ACT: 工具由 Toonflow 执行，这里结束本次会话；下一次请求带着工具结果重新发起。
+        // ACT: 工具由 hjTV 执行，这里结束本次会话；下一次请求带着工具结果重新发起。
         // CLI 的 MCP 调用通常有超时且逐个执行，不适合挂起等待耗时工具；要保留原生工具历史时改为限时挂起并续接同一会话。
         // 先交付本步结果，取消 CLI 已开始的下一步与清理放在之后，不拖慢工具执行。
         message.stopReason = "toolUse";

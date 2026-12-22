@@ -40,7 +40,7 @@ try {
   if (platform !== "windows") await chmod(binary, 0o755);
   const extras = [executable];
   if (platform === "linux") {
-    // 目标机只需解压站点包，Docker 构建无需再访问 GitHub 或安装编译器。
+    // 目标机只需解压站点包，Docker 构建无需再访问外部代码托管站或安装编译器。
     const source = resolve(staged, "whisperBuild");
     const runtimeDirectory = resolve(staged, "whisper");
     await mkdir(source);

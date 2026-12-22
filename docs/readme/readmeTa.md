@@ -40,7 +40,7 @@
 </div>
 
 <p align="center">
-<a href="https://github.com/HBAI-Ltd/汇境TV-app/releases">பதிவிறக்கம்</a> ·
+<a href="https://gitee.com/HBAI-Ltd/Toonflow-app/releases">பதிவிறக்கம்</a> ·
 <a href="https://qcn7xdsqgc4z.feishu.cn/docx/RXFqdgR2Xo0dXZxGfd0cZCGgnwf">பயனர் வழிகாட்டி</a> ·
 <a href="https://api.汇境TV.net/console/plugIn">செருகுநிரல் சந்தை</a> ·
 <a href="https://qcn7xdsqgc4z.feishu.cn/docx/KNBNd9naqolsy6xjAOCcEAkqnRd"> டெவலப்பர் ஆவணம்</a> ·
@@ -187,11 +187,11 @@
 
 ### செயலி நிறுவல்
 
-| இயக்க முறைமை | GitHub |
+| இயக்க முறைமை | 官方 |
 | --- | --- |
-| Windows | [வெளியீடு](https://github.com/HBAI-Ltd/汇境TV-app/releases) |
-| macOS | [வெளியீடு](https://github.com/HBAI-Ltd/汇境TV-app/releases) |
-| Android ARM64 | [APK பதிவிறக்கம்](https://github.com/HBAI-Ltd/汇境TV-app/releases/latest) |
+| Windows | [வெளியீடு](https://gitee.com/HBAI-Ltd/Toonflow-app/releases) |
+| macOS | [வெளியீடு](https://gitee.com/HBAI-Ltd/Toonflow-app/releases) |
+| Android ARM64 | [APK பதிவிறக்கம்](https://gitee.com/HBAI-Ltd/Toonflow-app/releases/latest) |
 
 Android செயலி ARM64 சாதனங்களை மட்டுமே ஆதரிக்கிறது. வெளியீட்டுப் பக்கத்திலிருந்து `汇境TV-VERSION-android-arm64.apk` கோப்பைப் பதிவிறக்கி நிறுவவும். உள்ளூர் Bun பின்தளம் உள்ளடங்கியுள்ளதால் தனியாக இயங்க முடியும். முகப்புப் பக்கத்தில் உள்ள «சாதன இணைப்பு» மூலம் QR குறியீட்டை ஸ்கேன் செய்தோ இணைப்பு விவரங்களை உள்ளீடு செய்தோ உள்ளூர் வலையமைப்பு அல்லது இணையத்தில் பகிர்வு இயக்கப்பட்டுள்ள கணினி அல்லது பின்தளத்துடன் இணைக்கலாம்.
 
@@ -242,7 +242,7 @@ sudo spctl --master-disable
 மூலத்தை குளோன் செய்து பின்வருவனவற்றை களஞ்சிய மூலத்தில் இயக்கவும்:
 
 ```sh
-git clone https://github.com/HBAI-Ltd/汇境TV-app.git
+git clone https://gitee.com/HBAI-Ltd/Toonflow-app.git
 cd 汇境TV-app
 docker compose up -d --build
 ```
@@ -296,7 +296,7 @@ bun --version
 மூலத்தை குளோன் செய்து சேவையைத் தொடங்கவும்:
 
 ```sh
-git clone https://github.com/HBAI-Ltd/汇境TV-app.git
+git clone https://gitee.com/HBAI-Ltd/Toonflow-app.git
 cd 汇境TV-app
 bun install --frozen-lockfile
 

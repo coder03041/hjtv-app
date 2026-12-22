@@ -15,18 +15,18 @@ export const accounts = useAccounts(dataDirectory);
 export { requestIdentity } from "./context";
 export { trackBackground, trackRouteWrite } from "./transfer";
 
-// 账号类接口只接受 Toonflow 页面的请求，规则与其他接口相同（assertAppRequest），这里只换成账号接口的提示。
+// 账号类接口只接受 hjTV 页面的请求，规则与其他接口相同（assertAppRequest），这里只换成账号接口的提示。
 export function assertUserRequest(req: Request) {
   if (!isEnabled()) throw Object.assign(new Error("多租户尚未开启"), { status: 403 });
   try { assertAppRequest(req); }
-  catch { throw Object.assign(new Error("只允许 Toonflow 页面访问账号接口"), { status: 403 }); }
+  catch { throw Object.assign(new Error("只允许 hjTV 页面访问账号接口"), { status: 403 }); }
 }
 
 // 管理接口只认登录会话里的管理员角色，不接受客户端自报身份。
 export function requireAdmin(req: Request): Identity {
   assertUserRequest(req);
   const user = requestIdentity(req);
-  if (!user) throw Object.assign(new Error("请先登录 Toonflow"), { status: 401 });
+  if (!user) throw Object.assign(new Error("请先登录 hjTV"), { status: 401 });
   if (user.role !== "admin") throw Object.assign(new Error("当前账号尚未开放此功能"), { status: 403 });
   return user;
 }

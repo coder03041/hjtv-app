@@ -13,7 +13,7 @@
   "撤回投稿": "Withdraw submission",
   "撤销修改": "Cancellation of amendments",
   "成员发布的作品在这里审核；通过后出现在探索页。": "Review members' submissions here. Approved work appears on the Explore page.",
-  "成员在本站投稿，管理员审核通过后展示。首页不显示云端广告与赞助。": "Members submit work on this site. Submissions appear after an admin approves them. The home page does not show Toonflow Cloud ads or sponsorships.",
+  "成员在本站投稿，管理员审核通过后展示。首页不显示云端广告与赞助。": "Members submit work on this site. Submissions appear after an admin approves them. The home page does not show hjTV Cloud ads or sponsorships.",
   "读取列表失败": "Read list failed",
   "读取数据来源失败": "Read data source failed",
   "读取投稿失败，请重试": "Couldn’t load submissions. Try again.",
@@ -51,5 +51,5 @@
   "作品审核": "Submission review",
   "作品已提交，等待审核。可在“我的投稿”查看审核结果": "Submitted for review. Check the result in My Submissions.",
   "作品状态": "Status of work",
-  "Toonflow 云端": "Toonflow cloud"
+  "hjTV 云端": "hjTV cloud"
 }

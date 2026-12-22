@@ -40,7 +40,7 @@
 </div>
 
 <p align="center">
-  <a href="https://github.com/HBAI-Ltd/汇境TV-app/releases">Скачать приложение</a> ·
+  <a href="https://gitee.com/HBAI-Ltd/Toonflow-app/releases">Скачать приложение</a> ·
   <a href="https://qcn7xdsqgc4z.feishu.cn/docx/RXFqdgR2Xo0dXZxGfd0cZCGgnwf">Руководство пользователя</a> ·
   <a href="https://api.汇境TV.net/console/plugIn">Каталог плагинов</a> ·
   <a href="https://qcn7xdsqgc4z.feishu.cn/docx/KNBNd9naqolsy6xjAOCcEAkqnRd">Документация для разработчиков</a> ·
@@ -187,11 +187,11 @@
 
 ### Установка приложения
 
-| Операционная система | GitHub |
+| Операционная система | 官方 |
 | --- | --- |
-| Windows | [Релиз](https://github.com/HBAI-Ltd/汇境TV-app/releases) |
-| macOS | [Релиз](https://github.com/HBAI-Ltd/汇境TV-app/releases) |
-| Android ARM64 | [Скачать APK](https://github.com/HBAI-Ltd/汇境TV-app/releases/latest) |
+| Windows | [Релиз](https://gitee.com/HBAI-Ltd/Toonflow-app/releases) |
+| macOS | [Релиз](https://gitee.com/HBAI-Ltd/Toonflow-app/releases) |
+| Android ARM64 | [Скачать APK](https://gitee.com/HBAI-Ltd/Toonflow-app/releases/latest) |
 
 Приложение для Android поддерживает только устройства ARM64. Скачайте и установите `汇境TV-VERSION-android-arm64.apk` со страницы релиза. В приложение встроен локальный бэкенд Bun, поэтому оно может работать самостоятельно. Через «Связь устройств» на главной странице можно отсканировать QR-код или вручную подключиться к компьютеру либо удалённому бэкенду с включённым общим доступом через локальную сеть или интернет.
 
@@ -242,7 +242,7 @@ sudo spctl --master-disable
 Клонируйте исходный код и выполните команды в корневой папке репозитория:
 
 ```sh
-git clone https://github.com/HBAI-Ltd/汇境TV-app.git
+git clone https://gitee.com/HBAI-Ltd/Toonflow-app.git
 cd 汇境TV-app
 docker compose up -d --build
 ```
@@ -296,7 +296,7 @@ bun --version
 Клонируйте исходный код и запустите сервис:
 
 ```sh
-git clone https://github.com/HBAI-Ltd/汇境TV-app.git
+git clone https://gitee.com/HBAI-Ltd/Toonflow-app.git
 cd 汇境TV-app
 bun install --frozen-lockfile
 

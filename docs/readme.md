@@ -49,7 +49,6 @@ docs/
   readme/            各语言项目介绍
   images/            标识、认证与社区图片
     screenshots/     产品截图
-    sponsors/        赞助商图片
 ```
 
 各子包的实现与维护说明保留在对应 `packages/` 目录。更新项目介绍时，以根目录 `README.md` 为准同步其余二十份译版；图片统一复用 `images/`，移动文件时同时更新 Markdown 和 HTML 中的相对链接。

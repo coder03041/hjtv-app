@@ -34,7 +34,7 @@ export function createNodeConfig(config: NodeConfig, configUrl: string, options:
   if (!metadata.displayName) throw new Error("插件显示名不能为空");
   if (metadata.github) {
     const githubUrl = new URL(metadata.github);
-    if (githubUrl.origin !== "https://github.com" || githubUrl.username || githubUrl.password) throw new Error("GitHub 地址必须是 https://github.com 下的地址");
+    if (githubUrl.origin !== "https://github.com" || githubUrl.username || githubUrl.password) throw new Error("项目主页地址无效");
   }
   const root = fileURLToPath(new URL(".", configUrl));
   if (!/^[a-z][a-zA-Z0-9]*$/.test(nodeName)) throw new Error(`节点名必须使用小驼峰：${nodeName}`);

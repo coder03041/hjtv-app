@@ -74,7 +74,7 @@ async function exportProject() {
   exportingDirectory.value = directory;
   try {
     let name = props.project.name.replace(/[<>:"/\\|?*\x00-\x1f\x7f-\x9f]/g, "_").slice(0, 120).replace(/[. ]+$/, "");
-    if (!name || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)) name = "Toonflow";
+    if (!name || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)) name = "hjTV";
     const files = useWorkspaceFiles(directory);
     await saveFile(() => files.exportZip(cardLifetime.signal), `${name}.zip`);
   } catch (error) {

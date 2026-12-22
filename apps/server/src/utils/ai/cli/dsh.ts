@@ -64,7 +64,7 @@ const dsh: CliAdapter = {
     try { entries = Bun.YAML.parse(await run([...launch.args, "--dump-config"])); } catch { /* 下面统一报错 */ }
     if (!Array.isArray(entries)) throw new Error("无法读取 dsh 的配置，请确认 DeepSeek Harness 已正确安装");
     const unknownEntries = entries.filter(entry => entry?.disabled !== true && !knownEntries.has(entry?.id)).map(entry => String(entry?.id ?? entry?.name));
-    if (unknownEntries.length) throw new Error(t`dsh 配置中启用了 Toonflow 未核对的条目：${unknownEntries.join(", ")}。请在 dsh 配置中关闭它们后重试`);
+    if (unknownEntries.length) throw new Error(t`dsh 配置中启用了 hjTV 未核对的条目：${unknownEntries.join(", ")}。请在 dsh 配置中关闭它们后重试`);
   },
   // ACT: dsh 0.2.x 在会话未选定模型时不公布配置项，这里用账号路由的 deepseek-flash 启动读取清单的进程；dsh 账号的默认模型变化时同步。
   catalogModel: "deepseek-flash",

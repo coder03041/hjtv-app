@@ -40,7 +40,7 @@
             <div><dt>供应商</dt><dd>{{ log.providerId }}</dd></div>
             <div><dt>开始</dt><dd>{{ formatDate(log.startedAt) }}</dd></div>
             <div><dt>结束</dt><dd>{{ log.endedAt ? formatDate(log.endedAt) : "进行中" }}</dd></div>
-            <div class="wide"><dt>Toonflow 任务</dt><dd class="code">{{ log.taskId }}</dd></div>
+            <div class="wide"><dt>hjTV 任务</dt><dd class="code">{{ log.taskId }}</dd></div>
             <div v-if="log.providerTaskId" class="wide"><dt>供应商任务</dt><dd class="code">{{ log.providerTaskId }}</dd></div>
           </dl>
         </section>

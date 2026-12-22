@@ -19,7 +19,7 @@ export const cloudStorage = ref(false);
 export const site = ref<SiteInfo>({ name: "", logoUrl: "", announcement: "", loginImageUrl: "" });
 // 成员包根据本站会话中自己提供的字段决定当前可用操作。宿主不解析业务来源。
 export const memberSession = shallowRef<UserSession>();
-export const brandName = computed(() => site.value.name || "Toonflow");
+export const brandName = computed(() => site.value.name || "hjTV");
 // 节点读不到这里的 store：多租户时站点名称经全局键交给节点（平台模型的分组名、费用提醒标题、空模型提示），单机为空。
 (globalThis as { [platformNameKey]?: Readonly<Ref<string>> })[platformNameKey] = computed(() => publicWeb.value ? brandName.value : "");
 export const brandLogo = computed(() => site.value.logoUrl || defaultLogo);

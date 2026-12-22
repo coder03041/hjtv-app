@@ -4,7 +4,6 @@ export type ProviderSources = { language: string; media: string };
 export type VendorKind = "language" | "media";
 export type Vendor = { id: string; name: string; description: string; updateTime: number; version?: string };
 
-export type Sponsor = { id: number; name: string; logoUrl: string; readme: string };
 export type HomeAdvertisement = {
   title: string;
   content: string;
@@ -55,6 +54,5 @@ export interface Channel {
   getExploreDownload(projectId: string, options?: RequestOptions): Promise<{ downloadUrl: string }>;
   getExploreUploadSignature(params: ExploreUploadSignatureParams, options: RequestOptions): Promise<ExploreUploadSignature>;
   uploadExploreProject(params: UploadExploreProjectParams, options: RequestOptions): Promise<ExploreSubmission>;
-  getSponsorList(options?: RequestOptions): Promise<Sponsor[]>;
   getAdvertisements(options?: RequestOptions): Promise<HomeAdvertisements>;
 }

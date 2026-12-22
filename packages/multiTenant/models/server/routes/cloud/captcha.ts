@@ -13,7 +13,7 @@ export default Router().get("/", async (req, res) => {
     const { svg, captcha } = await getChannel().getCaptcha({ signal: controller.signal });
     if (!res.destroyed) res.json(success({ svg, captcha }));
   } catch {
-    if (!controller.signal.aborted) throw Object.assign(new Error("获取 Toonflow 图形验证码失败，请刷新重试"), { status: 502 });
+    if (!controller.signal.aborted) throw Object.assign(new Error("获取 hjTV 图形验证码失败，请刷新重试"), { status: 502 });
   } finally {
     res.off("close", abort);
   }

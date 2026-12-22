@@ -335,7 +335,7 @@ LRESULT CALLBACK windowProcedure(HWND handle, UINT message, WPARAM wParam, LPARA
   return DefWindowProcW(handle, message, wParam, lParam);
 }
 
-// ACT: 独立临时用户目录只验证内核启动，不代表 Toonflow 实际用户目录一定健康。
+// ACT: 独立临时用户目录只验证内核启动，不代表 hjTV 实际用户目录一定健康。
 int probeRuntime() {
   stage = L"temporaryProfile";
   wchar_t temporary[MAX_PATH + 1];

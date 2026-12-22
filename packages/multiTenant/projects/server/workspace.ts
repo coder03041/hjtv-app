@@ -13,7 +13,7 @@ import { notifyEvent, runEvent } from "@toonflow/multi-tenant-scaffold/host/regi
 function requireUser(req: Request): Identity {
   if (!isEnabled()) throw Object.assign(new Error("多租户尚未开启"), { status: 403 });
   const user = requestIdentity(req);
-  if (!user) throw Object.assign(new Error("请先登录 Toonflow"), { status: 401 });
+  if (!user) throw Object.assign(new Error("请先登录 hjTV"), { status: 401 });
   if (user.role !== "user") throw Object.assign(new Error("超级管理员账号只能使用管理后台"), { status: 403 });
   return user;
 }

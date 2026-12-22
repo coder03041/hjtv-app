@@ -91,13 +91,13 @@ export function isProviderDisabled(kind: "text" | "media", id: string) {
   return Array.isArray(ids) && ids.includes(id);
 }
 
-// ACT: 上游余额报错没有统一错误码，按关键词粗判；误判只会多一段说明，不改原文。拿到 Toonflow 固定错误码后改为按码判断。
+// ACT: 上游余额报错没有统一错误码，按关键词粗判；误判只会多一段说明，不改原文。拿到 hjTV 固定错误码后改为按码判断。
 const balanceErrorPattern = /余额|额度|欠费|insufficient|quota|balance|credit|HTTP 402/i;
 
-// 各平台独立计费：官方模型余额不足时说明用的是 Toonflow 账号余额，以及在其他平台充值后该选哪里的模型。
+// 各平台独立计费：官方模型余额不足时说明用的是 hjTV 账号余额，以及在其他平台充值后该选哪里的模型。
 export function withOfficialBalanceHint(providerId: string, message: string) {
   if (providerId.toLowerCase() !== "toonflow" || !balanceErrorPattern.test(message)) return message;
-  return `${message}\n当前使用的是 Toonflow 官方模型，使用 Toonflow 账号余额，可在「设置 → 账号与余额」充值。各平台独立计费，如果已在其他平台充值，请在模型列表中选择该平台的模型。`;
+  return `${message}\n当前使用的是 hjTV 官方模型，使用 hjTV 账号余额，可在「设置 → 账号与余额」充值。各平台独立计费，如果已在其他平台充值，请在模型列表中选择该平台的模型。`;
 }
 
 export function getConfiguredProviders() {

@@ -100,7 +100,7 @@ export async function checkSitePackage(current: string, source?: string, localDi
     }
     return;
   }
-  const version = await latestVersion().catch(() => { throw new Error("无法获取最新正式版，请检查服务器与 GitHub 的连接"); });
+  const version = await latestVersion().catch(() => { throw new Error("无法获取最新正式版，请检查服务器网络连接"); });
   if (Bun.semver.order(version, current) <= 0) return;
   const path = `/download/v${version}/toonflow-${version}${suffix}.sha256`;
   const digest = await officialText(path, 1024).catch(() => { throw new Error(`无法取得 v${version} 站点包的官方校验文件，请确认已发布当前架构的站点包`); });

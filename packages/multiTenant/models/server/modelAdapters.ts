@@ -40,11 +40,11 @@ export async function loadModelCloud(token: string, signal?: AbortSignal): Promi
   } catch (cause) {
     if (signal?.aborted) fail("请求已取消", 499);
     const status = (cause as { status?: number })?.status;
-    if (status === 401 || status === 403) fail("Toonflow 账号授权无效，请重新登录");
-    fail("同步 Toonflow 模型失败，请稍后重试", 502);
+    if (status === 401 || status === 403) fail("hjTV 账号授权无效，请重新登录");
+    fail("同步 hjTV 模型失败，请稍后重试", 502);
   }
   const payload = cloudSchema.safeParse({ accountToken: token, ...parsed });
-  if (!payload.success) fail("平台 Toonflow 云端配置无效", 502);
+  if (!payload.success) fail("平台 hjTV 云端配置无效", 502);
   return JSON.parse(JSON.stringify(payload.data));
 }
 
@@ -96,7 +96,7 @@ const textAdapter: ModelAdapter<TextUpstream, TextCapabilities, Cloud> = {
       async available(type, { cloud }) {
         if (type !== "text") return [];
         return cloud?.language.models.map(model => ({ target: "toonflowCloud" as const,
-          providerId: "toonflow", providerLabel: "Toonflow", modelId: model.id, label: model.label, type })) ?? [];
+          providerId: "toonflow", providerLabel: "hjTV", modelId: model.id, label: model.label, type })) ?? [];
       },
       async resolve(_type, target, resources) {
         if (target.providerId.toLowerCase() !== "toonflow") fail("平台模型上游配置无效", 503);
@@ -284,7 +284,7 @@ const mediaAdapter: ModelAdapter<MediaUpstream, MediaCapabilities, Cloud> = {
       async available(type, { cloud }) {
         if (type === "text") return [];
         return cloud?.mediaModels.filter(model => model.type === type).map(model => ({ target: "toonflowCloud" as const,
-          providerId: "toonflow", providerLabel: "Toonflow", modelId: model.id, label: model.label, type })) ?? [];
+          providerId: "toonflow", providerLabel: "hjTV", modelId: model.id, label: model.label, type })) ?? [];
       },
       async resolve(type, target, resources) {
         if (target.providerId.toLowerCase() !== "toonflow") fail("平台模型上游配置无效", 503);

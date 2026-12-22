@@ -34,10 +34,10 @@ export async function saveSite(req: Request, settings: SiteSettings, images: Sit
   return { settings: site.settings, logoUrl, loginImageUrl, revision: site.revision };
 }
 
-// 创作端要用站点名称的地方（例如多租户 Agent 的默认提示词）从这里读，没有设置时与页面一样叫 Toonflow。
+// 创作端要用站点名称的地方（例如多租户 Agent 的默认提示词）从这里读，没有设置时与页面一样叫 hjTV。
 export async function readSiteName() {
   const site = await accessControl(() => platform.site.read());
-  return site.settings.siteName || "Toonflow";
+  return site.settings.siteName || "hjTV";
 }
 
 // 标识与登录页图片在登录页就要显示，不要求登录；单机模式没有这些图片。

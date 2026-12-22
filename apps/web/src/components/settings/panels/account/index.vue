@@ -2,9 +2,9 @@
   <div class="accountPanel">
     <div v-if="account" class="overview" :aria-busy="overviewLoading">
       <section class="profileCard" aria-label="当前账户">
-        <div class="profileIcon"><img :src="logoUrl" alt="Toonflow" /></div>
+        <div class="profileIcon"><img :src="logoUrl" alt="hjTV" /></div>
         <div class="profileInfo">
-          <h3>{{ account.nickname || "Toonflow 账号" }}</h3>
+          <h3>{{ account.nickname || "hjTV 账号" }}</h3>
           <p v-if="account.contact">{{ account.contact }}</p>
         </div>
         <div class="profileActions">
@@ -95,10 +95,10 @@
     <section v-else class="authSection" aria-label="登录与注册">
       <div class="authContent">
         <header class="authHeader">
-          <div class="authLogo"><img :src="logoUrl" alt="Toonflow" /></div>
+          <div class="authLogo"><img :src="logoUrl" alt="hjTV" /></div>
           <div class="authInfo">
-            <h3>Toonflow</h3>
-            <p>登录后直接使用 Toonflow</p>
+            <h3>hjTV</h3>
+            <p>登录后直接使用 hjTV</p>
           </div>
           <el-segmented v-model="authTab" class="authTabs" :options="authOptions" :disabled="submitting" block aria-label="登录或注册" />
         </header>
@@ -158,7 +158,7 @@ import { IconChartBar, IconCreditCard, IconExternalLink, IconGift, IconLogout, I
 import logoUrl from "@toonflow/assets/logo.svg";
 import type { Captcha, Login, PreviewData, UsageStatistics } from "@toonflow/contracts/channel";
 import http from "@/lib/http";
-import { refreshToonflowProvider, saveSettings, settings, toonflowProviderError, toonflowProviderLoading } from "@/stores/settings";
+import { refreshhjTVProvider, saveSettings, settings, toonflowProviderError, toonflowProviderLoading } from "@/stores/settings";
 import smsCodeButton from "./smsCodeButton.vue";
 import forgotPasswordDialog from "./forgotPasswordDialog.vue";
 import accountChart from "./accountChart.vue";
@@ -293,7 +293,7 @@ function refreshOverview() {
 
 function refreshAccount() {
   refreshOverview();
-  void refreshToonflowProvider();
+  void refreshhjTVProvider();
   if (accountTab.value === "models") void catalog.value?.refresh();
   if (accountTab.value === "taskRecords") void records.value?.refresh();
   if (accountTab.value === "wallet") void walletPanel.value?.refresh();

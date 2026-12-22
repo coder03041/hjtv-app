@@ -36,7 +36,7 @@ export default router.put("/", (req, res, next) => (u.multiTenant.isEnabled() ? 
   // 多租户只读写当前账号的个人偏好，不接触单机设置；管理员与成员规则相同。
   if (u.multiTenant.isEnabled()) {
     const user = u.multiTenant.requestIdentity(req);
-    if (!user) throw Object.assign(new Error("请先登录 Toonflow"), { status: 401 });
+    if (!user) throw Object.assign(new Error("请先登录 hjTV"), { status: 401 });
     const saved = await u.multiTenant.accountSettings().write(user.id, u.multiTenant.userSettings(settings), req.body.expectedRevision);
     res.set("X-Toonflow-Settings-Revision", String(saved.revision));
     return res.json(success({ aiModels: await u.ai.listAiModels() }, "设置已保存"));

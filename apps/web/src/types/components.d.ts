@@ -22,7 +22,6 @@ declare module 'vue' {
     AttachmentPreview: typeof import('./../components/agent/attachmentPreview.vue')['default']
     AutomationBar: typeof import('./../components/agent/conversation/automationBar.vue')['default']
     AutomationDialog: typeof import('./../components/agent/automationDialog.vue')['default']
-    BusinessContact: typeof import('./../components/settings/panels/multiTenant/businessContact.vue')['default']
     CanvasLayoutOptions: typeof import('./../components/canvasLayoutOptions.vue')['default']
     CanvasLayoutPreview: typeof import('./../components/canvasLayoutPreview.vue')['default']
     CanvasSelectionPreview: typeof import('./../components/updateBox/canvasSelectionPreview.vue')['default']

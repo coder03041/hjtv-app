@@ -106,7 +106,7 @@ async function authorize(req: Request, res: Response, next: NextFunction, path: 
     throw Object.assign(new Error("这个地址不支持这种请求方式"), { status: 405 });
   }
   const user = await modules.identity.authenticate(req);
-  if (!user) throw Object.assign(new Error("请先登录 Toonflow"), { status: 401 });
+  if (!user) throw Object.assign(new Error("请先登录 hjTV"), { status: 401 });
   res.locals.multiTenantUser = user;
   if (access.audited(request, user.role)) for (const module of registrations) {
     if (module.audit) { pinModule(module.name); module.audit(req, res, user, request.path); }

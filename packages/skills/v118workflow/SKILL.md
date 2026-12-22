@@ -5,7 +5,6 @@ metadata:
   version: "1.1.0"
   displayName: v1.1.8 分集制作流程
   author: 汇境TV
-  github: https://github.com/HBAI-Ltd/汇境TV-app
 ---
 
 # v1.1.8 分集制作流程

@@ -40,7 +40,7 @@
 </div>
 
 <p align="center">
-  <a href="https://github.com/HBAI-Ltd/汇境TV-app/releases">İndir</a> ·
+  <a href="https://gitee.com/HBAI-Ltd/Toonflow-app/releases">İndir</a> ·
   <a href="https://qcn7xdsqgc4z.feishu.cn/docx/RXFqdgR2Xo0dXZxGfd0cZCGgnwf">Kullanıcı Kılavuzu</a> ·
   <a href="https://api.汇境TV.net/console/plugIn">Eklenti Pazarı</a> ·
   <a href="https://qcn7xdsqgc4z.feishu.cn/docx/KNBNd9naqolsy6xjAOCcEAkqnRd">Geliştirici Belgeleri</a> ·
@@ -187,11 +187,11 @@ Daha fazla eklenti için [web eklenti pazarı](https://api.汇境TV.net/console/
 
 ### Uygulama Kurulumu
 
-| İşletim Sistemi | GitHub |
+| İşletim Sistemi | 官方 |
 | --- | --- |
-| Windows | [Sürümler](https://github.com/HBAI-Ltd/汇境TV-app/releases) |
-| macOS | [Sürümler](https://github.com/HBAI-Ltd/汇境TV-app/releases) |
-| Android ARM64 | [APK indir](https://github.com/HBAI-Ltd/汇境TV-app/releases/latest) |
+| Windows | [Sürümler](https://gitee.com/HBAI-Ltd/Toonflow-app/releases) |
+| macOS | [Sürümler](https://gitee.com/HBAI-Ltd/Toonflow-app/releases) |
+| Android ARM64 | [APK indir](https://gitee.com/HBAI-Ltd/Toonflow-app/releases/latest) |
 
 Android uygulaması yalnızca ARM64 cihazları destekler. Sürüm sayfasından `汇境TV-VERSION-android-arm64.apk` dosyasını indirip yükleyin. Uygulama yerel bir Bun arka ucu içerir ve bağımsız çalışabilir. Ana sayfadaki Cihaz Bağlantısı ile QR kodunu tarayarak veya bağlantı bilgilerini elle girerek paylaşımı etkinleştirilmiş bir bilgisayara veya uzak arka uca yerel ağ ya da internet üzerinden bağlanabilirsiniz.
 
@@ -242,7 +242,7 @@ Daha fazla bilgi için [Kullanıcı Kılavuzu’na](https://qcn7xdsqgc4z.feishu.
 Kaynak kodu klonlayın ve deponun kök dizininde şu komutları çalıştırın:
 
 ```sh
-git clone https://github.com/HBAI-Ltd/汇境TV-app.git
+git clone https://gitee.com/HBAI-Ltd/Toonflow-app.git
 cd 汇境TV-app
 docker compose up -d --build
 ```
@@ -296,7 +296,7 @@ bun --version
 Kaynak kodu klonlayın ve hizmeti başlatın:
 
 ```sh
-git clone https://github.com/HBAI-Ltd/汇境TV-app.git
+git clone https://gitee.com/HBAI-Ltd/Toonflow-app.git
 cd 汇境TV-app
 bun install --frozen-lockfile
 

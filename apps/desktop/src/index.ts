@@ -21,7 +21,6 @@ import createMacPkgUpdater from "./update/macPkgUpdater";
 import createWindowsUpdater, { confirmWindowsUpdateStartup } from "./update/windowsUpdater";
 import showWindowsNotification from "./windowsNotification";
 import registerWindowAppearance from "./windowAppearance";
-import registerTitleBar from "@toonflow/title-bar/host";
 
 const execFileAsync = promisify(execFile);
 const pendingInstalls: PluginInstallRequest[] = [];
@@ -80,7 +79,7 @@ async function restoreInstallRegistration(installDirectory: string) {
         }
         // ACT: 自动更新不经过 NSIS；仅补全缺失协议，已有注册（包括其他安装）保持不动。
         if (!protocolExists) {
-          for (const [key, value] of [[protocolKey, "URL:Toonflow Protocol"], [`${protocolKey}\\DefaultIcon`, `"${resolve(PATHS.RESOURCES_FOLDER, "app.ico")}",0`], [commandKey, command]]) {
+          for (const [key, value] of [[protocolKey, "URL:hjTV Protocol"], [`${protocolKey}\\DefaultIcon`, `"${resolve(PATHS.RESOURCES_FOLDER, "app.ico")}",0`], [commandKey, command]]) {
             await execFileAsync("reg.exe", ["add", key, "/ve", "/t", "REG_SZ", "/d", value, "/f"], { windowsHide: true });
           }
           await execFileAsync("reg.exe", ["add", protocolKey, "/v", "URL Protocol", "/t", "REG_SZ", "/d", "", "/f"], { windowsHide: true });
@@ -114,7 +113,7 @@ async function start() {
     if (process.platform === "darwin") {
       // ACT: WKWebView 的 Command 编辑快捷键由原生菜单角色交给当前响应者处理。
       ApplicationMenu.setApplicationMenu([
-        { label: "Toonflow", submenu: [
+        { label: "hjTV", submenu: [
           { role: "about" },
           { type: "separator" },
           { role: "hide" },
@@ -185,9 +184,8 @@ async function start() {
     // ACT: 宽高分别限制在屏幕可用区域内，预留标题栏和边距，不固定比例。
     const width = Math.min(1280, workArea.width - 64);
     const height = Math.min(960, workArea.height - 64);
-    const customWindowsFrame = process.platform === "win32" && !connection.multiTenant;
     const mainWindow = new BrowserWindow({
-      title: "Toonflow",
+      title: "hjTV",
       url: getMainWindowUrl(connection.port, connection.remote),
       navigationRules: JSON.stringify(getNavigationRules(connection.port)),
       // ACT: Windows SDK 未接管普通新窗口请求，在创建 WebView 弹窗前交给宿主。
@@ -201,14 +199,6 @@ async function start() {
             }
           }, true);
           window.addEventListener("contextmenu", event => event.preventDefault(), true);
-          if (${customWindowsFrame} && window === window.top) {
-            // 当前屏幕的工作区或缩放变化时只通知宿主，实际边界由 Windows 提供。
-            const notifyScreenChange = () => window.__electrobunSendToHost({ type: "screenChanged" });
-            window.screen.addEventListener("change", notifyScreenChange);
-            document.addEventListener("visibilitychange", () => {
-              if (!document.hidden) notifyScreenChange();
-            });
-          }
           function openExternal(url) {
             const target = new URL(url, document.baseURI);
             if (!["http:", "https:"].includes(target.protocol)) return false;
@@ -229,11 +219,8 @@ async function start() {
         })();
       `,
       hidden: Boolean(splash),
-      // 页面绘制标题栏：mac 保留内嵌红绿灯，Windows 与 Linux 去掉系统标题栏但保留缩放边框。
-      // 多租户主机的页面不带桌面标记、不绘制标题栏，保留系统标题栏。
-      titleBarStyle: connection.multiTenant ? "default" : "hiddenInset",
-      // ACT: 偏移按 40px 标题栏让红绿灯垂直居中估算，未在真机校准；位置不对时调这里与标题栏左侧留白。
-      trafficLightOffset: { x: 6, y: 6 },
+      // 页面不再绘制标题栏，所有桌面客户端统一使用系统窗口边框与窗口控制。
+      titleBarStyle: "default",
       frame: {
         width,
         height,
@@ -242,7 +229,6 @@ async function start() {
       },
     });
     registerWindowAppearance(mainWindow);
-    const handleTitleBarMessage = registerTitleBar(mainWindow);
     const quitApproval = new AsyncLocalStorage<boolean>();
     let isConfirmingQuit = false;
     async function confirmQuit() {
@@ -252,7 +238,7 @@ async function start() {
       try {
         const result = await Utils.showMessageBox({
           type: "warning",
-          title: t`退出 Toonflow`,
+          title: t`退出 hjTV`,
           message: t`退出后，正在运行的任务将被中断。确定要退出吗？`,
           buttons: [t`取消`, t`退出`],
           defaultId: 0,
@@ -273,7 +259,6 @@ async function start() {
     Electrobun.events.on(`will-close-${mainWindow.id}`, requestQuit);
     Electrobun.events.on("before-quit", requestQuit);
     let isControlHeld = () => false;
-    let scheduleWindowAlignment: (() => void) | undefined;
     let navigationTimer: ReturnType<typeof setTimeout> | undefined;
     function openLink(detail: unknown) {
       if (isClosing) return;
@@ -303,8 +288,6 @@ async function start() {
     Electrobun.events.on(`host-message-${mainWindow.webview.id}`, (event: { data: { detail: unknown } }) => {
       const detail = event.data.detail;
       if (!detail || typeof detail !== "object" || !("type" in detail)) return;
-      if (handleTitleBarMessage(detail)) return;
-      if (detail.type === "screenChanged") scheduleWindowAlignment?.();
       if (detail.type === "openExternal") openLink(detail);
     });
     // 页面重载时监听器随旧页面销毁，安装请求等新页面 ready 后再投递。
@@ -441,106 +424,10 @@ async function start() {
         GetSystemMetricsForDpi: { args: ["i32", "u32"], returns: "i32" },
         DestroyIcon: { args: ["ptr"], returns: "i32" },
         GetAsyncKeyState: { args: ["i32"], returns: "i16" },
-        GetWindowLongW: { args: ["ptr", "i32"], returns: "i32" },
-        SetWindowLongW: { args: ["ptr", "i32", "i32"], returns: "i32" },
-        SetWindowPos: { args: ["ptr", "ptr", "i32", "i32", "i32", "i32", "u32"], returns: "i32" },
-        GetWindowInfo: { args: ["ptr", "ptr"], returns: "i32" },
-        MonitorFromRect: { args: ["ptr", "u32"], returns: "ptr" },
-        GetMonitorInfoW: { args: ["ptr", "ptr"], returns: "i32" },
       });
       const native = user32.symbols;
       isControlHeld = () => Boolean(native.GetAsyncKeyState(0x11) & 0x8000);
       const window = mainWindow.ptr;
-      let alignmentTimer: ReturnType<typeof setTimeout> | undefined;
-      if (customWindowsFrame) {
-        // SWP_FRAMECHANGED 让 SDK 重新计算自绘标题栏的客户区，保留位置、大小、层级和焦点。
-        function refreshFrame() {
-          const refreshed = native.SetWindowPos(window, null, 0, 0, 0, 0, 0x37);
-          if (!refreshed) console.warn("刷新窗口边框失败");
-          return refreshed;
-        }
-        // ACT: 补齐 Electrobun 2.0.7 缺少的 WS_SYSMENU、WS_MINIMIZEBOX、WS_MAXIMIZEBOX，升级到 2.0.8 后移除样式补丁。
-        const style = native.GetWindowLongW(window, -16);
-        const frameStyle = style | 0xb0000;
-        if (style && style !== frameStyle) {
-          if (native.SetWindowLongW(window, -16, frameStyle)) refreshFrame();
-          else console.warn("设置窗口边框样式失败");
-        }
-
-        const alignmentDelay = 80;
-        const frameCheckInterval = 1000;
-        const autoHideInset = 2;
-        let refreshedBounds = "";
-        // WINDOWINFO 的 rcWindow、rcClient 和 MONITORINFO 的 rcWork 均为虚拟桌面坐标。
-        const windowInfo = new Int32Array(15);
-        windowInfo[0] = windowInfo.byteLength;
-        const outerFrame = windowInfo.subarray(1, 5);
-        const monitorInfo = new Int32Array(10);
-        monitorInfo[0] = monitorInfo.byteLength;
-        const currentBounds = () => `${windowInfo.subarray(1, 9)}/${monitorInfo.subarray(5, 9)}`;
-        function alignMaximizedWindow(settled = true) {
-          if (isClosing || !mainWindow.isMaximized() || mainWindow.isMinimized() || !mainWindow.isVisible() || mainWindow.isFullScreen()) {
-            refreshedBounds = "";
-            return;
-          }
-          // 只改外框而客户区不变时 Windows 不发 move/resize。仅在可见的最大化窗口低频复核。
-          if (settled) alignmentTimer = setTimeout(alignMaximizedWindow, frameCheckInterval);
-          if (!native.GetWindowInfo(window, ptr(windowInfo))) return;
-          const [, left, top, right, bottom, clientLeft, clientTop, clientRight, clientBottom] = windowInfo;
-          // 恢复动画开始时最大化标记可能已生效，但窗口仍停在最小化位置。
-          if (clientRight <= clientLeft) return;
-          // 上下排列时顶部可能越过一整屏。优先相信贴底的最后一行，底边也错位时再用外框选屏。
-          const lastRow = new Int32Array([clientLeft, clientBottom - 1, clientRight, clientBottom]);
-          const bottomMonitor = native.MonitorFromRect(ptr(lastRow), 0);
-          if (!bottomMonitor || !native.GetMonitorInfoW(bottomMonitor, ptr(monitorInfo)) || clientBottom !== monitorInfo[8]) {
-            const nearest = native.MonitorFromRect(ptr(outerFrame), 2);
-            if (!nearest || !native.GetMonitorInfoW(nearest, ptr(monitorInfo))) return;
-          }
-          const [, , , , , workLeft, workTop, workRight, workBottom] = monitorInfo;
-          // 跨 DPI 后 WINDOWINFO 的边框字段可能仍是旧屏的值，从当前外框与客户区量取。
-          const borderX = clientLeft - left;
-          const borderY = clientBottom > clientTop ? bottom - clientBottom : borderX;
-          const frameTop = workTop - borderY;
-          // 保留系统给自动隐藏任务栏的微小间隙。动画期间先处理黑边，位置稳定后才调整外框。
-          const adjustFrame = settled && Math.max(
-            Math.abs(clientLeft - workLeft), Math.abs(top - frameTop),
-            Math.abs(clientRight - workRight), Math.abs(clientBottom - workBottom),
-          ) > autoHideInset;
-          if (!adjustFrame && clientTop === workTop) {
-            refreshedBounds = "";
-            return;
-          }
-          if (refreshedBounds && currentBounds() === refreshedBounds) return;
-          if (adjustFrame) {
-            const width = workRight - workLeft + borderX + (right - clientRight);
-            const height = workBottom - workTop + 2 * borderY;
-            if (!native.SetWindowPos(window, null, workLeft - borderX, frameTop, width, height, 0x14)) {
-              console.warn("恢复最大化窗口边界失败");
-              return;
-            }
-          }
-          // 窗口就位后让 SDK 按当前屏重算客户区，不切换窗口状态。
-          if (!refreshFrame()) return;
-          // 仅忽略刷新后边界未变的移动和尺寸事件，不能用冷却时间跳过下一次跨屏或恢复。
-          if (settled && native.GetWindowInfo(window, ptr(windowInfo))) refreshedBounds = currentBounds();
-        }
-        // 跨屏时位置、尺寸和显示器事件会接连到达，等最后一次变化稳定后再检查。
-        function queueAlignment() {
-          if (isClosing) return;
-          clearTimeout(alignmentTimer);
-          alignmentTimer = setTimeout(alignMaximizedWindow, alignmentDelay);
-        }
-        scheduleWindowAlignment = () => {
-          // 从任务栏恢复时尽早纠正，动画和 DPI 切换结束后再按最终位置复核。
-          refreshedBounds = "";
-          alignMaximizedWindow(false);
-          queueAlignment();
-        };
-        mainWindow.on("move", queueAlignment);
-        mainWindow.on("resize", queueAlignment);
-        mainWindow.on("focus", scheduleWindowAlignment);
-        alignMaximizedWindow();
-      }
       const dpi = native.GetDpiForWindow(window);
       const iconPath = Buffer.from(`${resolve(PATHS.RESOURCES_FOLDER, "app.ico")}\0`, "utf16le");
       // ICON_SMALL / ICON_BIG，各自使用当前窗口 DPI 对应的系统尺寸。
@@ -549,7 +436,6 @@ async function start() {
       ));
       const closeIcons = () => {
         clearTimeout(navigationTimer);
-        clearTimeout(alignmentTimer);
         for (const icon of icons) if (icon) native.DestroyIcon(icon);
         user32.close();
       };

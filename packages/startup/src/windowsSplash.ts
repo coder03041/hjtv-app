@@ -42,7 +42,7 @@ export function showWindowsSplash(assetDir: string, iconPath: string, onClose: (
   });
   const native = user32.symbols;
   const dialogClass = Buffer.from("#32770\0", "utf16le");
-  const windowTitle = Buffer.from("Toonflow 启动中\0", "utf16le");
+  const windowTitle = Buffer.from("hjTV 启动中\0", "utf16le");
   // ACT: 固定主显示器上的 Windows x64 原生动画窗口；不创建第二个 WebView。
   // WS_EX_LAYERED | WS_EX_APPWINDOW | WS_EX_TOPMOST + WS_POPUP | WS_SYSMENU：透明无边框并置顶，任务栏保留关闭入口。
   // 置顶须在创建时指定：窗口不抢焦点，系统会忽略后台线程事后用 SetWindowPos 提出的 HWND_TOPMOST，却仍返回成功。

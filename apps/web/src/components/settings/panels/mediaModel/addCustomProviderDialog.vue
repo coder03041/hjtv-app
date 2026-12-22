@@ -10,7 +10,7 @@
     :closeOnClickModal="false"
     :closeOnPressEscape="!saving"
     :showClose="!saving">
-    <el-alert v-if="!provider" class="thirdPartyNotice" title="各平台独立计费：添加后使用该平台的 API Key，在该平台充值的余额用于该平台的模型；Toonflow 官方模型使用 Toonflow 账号余额。" type="info" :closable="false" showIcon />
+    <el-alert v-if="!provider" class="thirdPartyNotice" title="各平台独立计费：添加后使用该平台的 API Key，在该平台充值的余额用于该平台的模型；hjTV 官方模型使用 hjTV 账号余额。" type="info" :closable="false" showIcon />
     <el-tabs v-if="!provider" v-model="mode" class="providerTabs">
       <el-tab-pane label="内置供应商" name="builtin" :disabled="navigationDisabled" />
       <el-tab-pane label="自定义供应商" name="custom" :disabled="navigationDisabled" />

@@ -344,7 +344,7 @@ function circuitOf(route: Pick<ModelRoute, "id">, target: ModelRouteTarget) {
   return { open: !!state && state.openUntil > Date.now(), failures: state?.failures ?? 0 };
 }
 function typeLabel(type: ModelRoute["type"]) { return translate({ text: "文本", image: "图片", video: "视频", audio: "音频" }[type]); }
-function targetLabel(target: ModelRouteTarget["target"]) { return translate(target === "backend" ? "第三方模型" : "Toonflow 云端"); }
+function targetLabel(target: ModelRouteTarget["target"]) { return translate(target === "backend" ? "第三方模型" : "hjTV 云端"); }
 function providerLabel(route: Pick<ModelRoute, "type">, target: ModelRouteTarget) {
   return availableByKey.value.get(catalogKey(route.type, target))?.providerLabel ?? target.providerId;
 }

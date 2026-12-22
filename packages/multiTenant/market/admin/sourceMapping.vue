@@ -46,7 +46,7 @@ const props = defineProps<{ request: AdminRequest; enabled: boolean; saving: boo
 const emit = defineEmits<{ sessionExpired: [] }>();
 // 多租户不提供插件市场（成员看不到，插件由管理员在插件管理里安装），这里只有社区内容一项。
 const choices = computed(() => [
-  { value: "toonflowCloud", label: translate("Toonflow 云端"), description: translate("展示云端作品，关闭本站投稿和作品审核入口。") },
+  { value: "toonflowCloud", label: translate("hjTV 云端"), description: translate("展示云端作品，关闭本站投稿和作品审核入口。") },
   { value: "backend", label: translate("本站处理"), description: translate("成员在本站投稿，管理员审核通过后展示。首页不显示云端广告与赞助。") },
 ] satisfies { value: SourceMapping["community"]; label: string; description: string }[]);
 const mappings = ref<SourceMapping | null>(null);

@@ -13,7 +13,7 @@ export { getDefaultSourceMapping, sourceMappingRevisionSchema, sourceMappingSche
 export type { OwnWorkPage, SourceMapping, SourceMappingSnapshot } from "./config";
 
 // 社区：数据来源（社区内容走云端还是本站），以及本站处理时的作品投稿、成员查看与撤回本人投稿、管理员审核，投稿用的封面、视频和项目包。
-// 选了本站处理时宿主把社区的接口交给这里；身份取登录会话，不使用 Toonflow 云端账号。多租户不提供插件市场。
+// 选了本站处理时宿主把社区的接口交给这里；身份取登录会话，不使用 hjTV 云端账号。多租户不提供插件市场。
 // 表、查询和迁移在 tables.ts。
 // 定制时整包替换（例如接自己的内容审核或对象存储）：保持 createMarket 的参数与返回对象（MarketService）不变即可。
 
