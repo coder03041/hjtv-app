@@ -1,7 +1,7 @@
 import { inject, nextTick, watch, type Ref } from "vue";
 import { useVueFlow, type GraphNode, type XYPosition } from "@vue-flow/core";
 import { useNodeEvent, useNodeToolsContext, validateConnection } from "@toonflow/nodes-scaffold/runtime";
-import { canvasSchemas, isNodeToolAllowed, type CanvasContext, type CanvasToolCall } from "@toonflow/tool-canvas/runtime";
+import { canvasSchemas, isNodeToolAllowed, type CanvasContext, type CanvasToolCall, type ToolCallOptions } from "@toonflow/tool-canvas/runtime";
 import { asrRequestSchema } from "@toonflow/tools-scaffold/runtime";
 import { pluginDevelopmentSchema, type PluginInstallPreview, type PluginUploadDraft } from "@toonflow/server/pluginDevelopment";
 import { isBrowserAudioAsrSupported, transcribeBrowserAudio } from "@toonflow/asr";
@@ -86,7 +86,7 @@ export function useCanvasTools(options: {
         const label = node?.data.label ?? node?.label;
         return typeof label === "string" && label.trim() ? label : undefined;
       },
-      async call(request, signal) {
+      async call(request, signal, callOptions) {
         const changesCanvas = request.name === "addCanvas" || request.name === "switchCanvas" || request.name === "renameCanvas";
         let callSignal: AbortSignal | undefined;
         let cancel = () => {};
@@ -100,9 +100,9 @@ export function useCanvasTools(options: {
             const target = await options.resolveCanvasContext?.(targetId, targetSignal);
             targetSignal.throwIfAborted();
             if (!target) throw new Error("目标画布不可用");
-            return await target.call({ name: request.name, args }, targetSignal);
+            return await target.call({ name: request.name, args }, targetSignal, callOptions);
           }
-          if (redirected) return await redirected.call(request, signal);
+          if (redirected) return await redirected.call(request, signal, callOptions);
           canvasSignal.throwIfAborted();
           // ACT: 转写按音频时长运行，复用 ASR 的停滞与收尾超时，不套用画布操作的总时限。
           callSignal = AbortSignal.any([workspaceSignal, ...(changesCanvas ? [] : [canvasSignal]), ...(request.name === "transcribeAudio" ? [] : [AbortSignal.timeout(request.name === "developPlugin" ? 360000 : 120000)]), ...(signal ? [signal] : [])]);
@@ -112,7 +112,7 @@ export function useCanvasTools(options: {
             executionSignal.throwIfAborted();
             canvasSignal.throwIfAborted();
             id = options.getCanvasBinding().id;
-            const result = await execute(request, executionSignal, id);
+            const result = await execute(request, executionSignal, id, callOptions);
             executionSignal.throwIfAborted();
             if (!isCanvasRead(request.name) && !["selectNodes", "transcribeAudio", "developPlugin"].includes(request.name)) await options.flushSave();
             executionSignal.throwIfAborted();
@@ -134,13 +134,13 @@ export function useCanvasTools(options: {
             callSignal.throwIfAborted();
             if (nextContext) {
               redirected = nextContext;
-              return await nextContext.call({ name: "getCanvas", args: {} }, callSignal);
+              return await nextContext.call({ name: "getCanvas", args: {} }, callSignal, callOptions);
             }
             const binding = options.getCanvasBinding();
             if (binding.id !== result) throw Object.assign(new Error("画布已再次切换，请重新发送消息"), { code: "CANVAS_UNAVAILABLE" });
             id = binding.id;
             canvasSignal = binding.signal;
-            result = await execute({ name: "getCanvas", args: {} }, callSignal, id);
+            result = await execute({ name: "getCanvas", args: {} }, callSignal, id, callOptions);
           }
           canvasSignal.throwIfAborted();
           return result;
@@ -158,7 +158,7 @@ export function useCanvasTools(options: {
     };
   }
 
-  async function execute(request: CanvasToolCall, signal: AbortSignal, canvasId: string): Promise<unknown> {
+  async function execute(request: CanvasToolCall, signal: AbortSignal, canvasId: string, callOptions?: ToolCallOptions): Promise<unknown> {
     signal.throwIfAborted();
     if (!canvasId && !["getCanvas", "addCanvas", "switchCanvas", "developPlugin"].includes(request.name)) throw new Error("请先选择画布");
     if (isCanvasRead(request.name)) {
@@ -342,7 +342,7 @@ export function useCanvasTools(options: {
       case "nodeTools": {
         const args = canvasSchemas.nodeTools.parse(request.args);
         if (!isNodeToolAllowed(args.name, agentNodeToolPermissions.value)) throw new Error(`Agent 已禁止调用节点函数 ${args.name}，请在顶部节点工具控制中调整权限`);
-        return getNodeTools().call(args, signal);
+        return getNodeTools().call(args, signal, callOptions);
       }
       default: throw new Error(`未知画布操作：${request.name}`);
     }

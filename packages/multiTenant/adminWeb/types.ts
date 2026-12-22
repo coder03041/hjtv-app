@@ -26,7 +26,7 @@ export type ServiceHealthSnapshot = {
 };
 
 export type AdminRequest = <T>(config: {
-  method: "GET" | "POST" | "PUT";
+  method: "GET" | "POST" | "PUT" | "DELETE";
   url: string;
   data?: unknown;
   params?: Record<string, string | number | boolean>;

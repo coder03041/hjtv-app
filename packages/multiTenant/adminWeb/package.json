@@ -17,7 +17,9 @@
     "@toonflow/multi-tenant-experts": "workspace:*",
     "@toonflow/multi-tenant-models": "workspace:*",
     "@toonflow/multi-tenant-source-mapping": "workspace:*",
-    "@toonflow/provider-web": "workspace:*"
+    "@toonflow/provider-web": "workspace:*",
+    "dompurify": "3.4.16",
+    "marked": "18.0.13"
   },
   "peerDependencies": {
     "@tabler/icons-vue": "^3.46.0",

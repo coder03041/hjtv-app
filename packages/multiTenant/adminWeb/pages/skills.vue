@@ -52,7 +52,9 @@
               <el-switch :modelValue="item.enabled" :disabled="busy" :aria-label="translate('启用技能')" @change="toggleEnabled(item, $event === true)" />
             </label>
             <el-button :icon="IconCode" size="small" :disabled="busy" @click="openEditor(item)">{{ translate("编辑文件") }}</el-button>
+            <el-button :icon="IconEye" size="small" :disabled="busy" @click="openEditor(item, { preview: true })">{{ translate("预览") }}</el-button>
             <el-button type="primary" plain size="small" :icon="IconCloudUpload" :disabled="busy" @click="openPublish(item)">{{ translate("发布到私有广场") }}</el-button>
+            <el-button type="danger" plain size="small" :icon="IconTrash" :loading="pendingNames.has(item.name)" :disabled="busy || item.builtin" :title="item.builtin ? translate('内置技能不可删除，可停用或覆盖更新') : translate('删除技能')" @click="removeSkill(item)">{{ translate("删除") }}</el-button>
           </div>
         </article>
       </div>
@@ -65,7 +67,7 @@
           <el-skeleton v-if="editorLoading" :rows="4" animated aria-busy="true" />
           <ul v-else class="fileList">
             <li v-for="file in orderedFiles" :key="file">
-              <button class="fileItem" :class="{ active: file === activePath }" type="button" :aria-pressed="file === activePath" @click="selectFile(file)">
+              <button class="fileItem" :class="{ active: file === activePath }" type="button" :aria-pressed="file === activePath" :disabled="editorLocked" @click="selectFile(file)">
                 <icon-file-text :size="16" aria-hidden="true" />
                 <span class="fileName" dir="ltr">{{ file }}</span>
                 <el-tag v-if="file === mainPath" size="small" type="success" effect="plain">{{ translate("主文件") }}</el-tag>
@@ -74,8 +76,8 @@
           </ul>
           <div class="newFileBlock">
             <p class="panelLabel">{{ translate("新建参考文档") }}</p>
-            <el-input v-model="newFilePath" size="small" dir="ltr" :maxlength="200" :disabled="fileCreating" :placeholder="translate('例如：references/guide.md')" @keydown.enter.prevent="createReference" />
-            <el-button size="small" :icon="IconPlus" :loading="fileCreating" :disabled="fileCreating" @click="createReference">{{ translate("新建文件") }}</el-button>
+            <el-input v-model="newFilePath" size="small" dir="ltr" :maxlength="200" :disabled="fileCreating || editorLocked" :placeholder="translate('例如：references/guide.md')" @keydown.enter.prevent="createReference" />
+            <el-button size="small" :icon="IconPlus" :loading="fileCreating" :disabled="fileCreating || editorLocked" @click="createReference">{{ translate("新建文件") }}</el-button>
           </div>
         </aside>
         <section class="sourcePanel" :aria-label="translate('技能源码')">
@@ -84,13 +86,18 @@
               <strong dir="ltr">{{ activePath || translate("未选择文件") }}</strong>
               <el-tag v-if="activeIsMain" type="success" size="small" effect="plain">{{ translate("SKILL.md 主文件") }}</el-tag>
               <el-tag v-if="dirty" type="warning" size="small">{{ translate("未保存") }}</el-tag>
+              <el-tag v-if="previewMode && previewAvailable" type="info" size="small" effect="plain">{{ translate("预览模式") }}</el-tag>
             </div>
-            <el-button type="primary" :icon="IconDeviceFloppy" :loading="editorSaving" :disabled="editorSaving || editorLoading || !activePath || !dirty || !!editorReadOnly" @click="saveActiveFile">{{ translate("保存文件") }}</el-button>
+            <div class="sourceActions">
+              <el-button v-if="previewAvailable" size="small" :icon="previewMode ? IconCode : IconEye" :type="previewMode ? 'default' : 'primary'" plain :disabled="editorLoading || editorSaving || editorLocked" @click="previewMode = !previewMode">{{ previewMode ? translate("继续编辑") : translate("预览") }}</el-button>
+              <el-button type="primary" :icon="IconDeviceFloppy" :loading="editorSaving" :disabled="editorSaving || editorLoading || editorLocked || !activePath || !dirty || !!editorReadOnly" @click="saveActiveFile">{{ translate("保存文件") }}</el-button>
+            </div>
           </div>
           <p v-if="activeIsMain" class="fieldHint">{{ translate("SKILL.md 中的 name 用于标识技能，不能在编辑器中修改。") }}</p>
           <el-alert v-if="editorReadOnly" class="editorError" :title="editorReadOnly" type="warning" :closable="false" showIcon />
           <el-alert v-if="editorError" class="editorError" :title="editorError" type="error" :closable="false" showIcon />
-          <el-input v-model="editorContent" class="sourceEditor" type="textarea" :rows="22" dir="ltr" resize="vertical" :disabled="!activePath || editorSaving || editorLoading || !!editorReadOnly" :aria-label="translate('技能源码')" />
+          <div v-if="previewMode && previewAvailable" class="markdownPreview" :aria-label="translate('技能文档预览')" v-html="previewHtml"></div>
+          <el-input v-else v-model="editorContent" class="sourceEditor" type="textarea" :rows="22" dir="ltr" resize="vertical" :disabled="!activePath || editorSaving || editorLoading || editorLocked || !!editorReadOnly" :aria-label="translate('技能源码')" />
         </section>
       </div>
     </el-dialog>
@@ -167,9 +174,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { translate } from "@toonflow/i18n/vue";
-import { IconBook2, IconCloudUpload, IconCode, IconDeviceFloppy, IconFileText, IconPlus, IconRefresh, IconSearch, IconUpload } from "@tabler/icons-vue";
+import { IconBook2, IconCloudUpload, IconCode, IconDeviceFloppy, IconEye, IconFileText, IconPlus, IconRefresh, IconSearch, IconTrash, IconUpload } from "@tabler/icons-vue";
+import { marked } from "marked";
+import DOMPurify from "dompurify";
 import { ElAlert, ElButton, ElDialog, ElForm, ElFormItem, ElInput, ElMessage, ElMessageBox, ElOption, ElSelect, ElSkeleton, ElSwitch, ElTag } from "element-plus";
 import type { AdminRequest, AdminSkillFileContent, AdminSkillFilesResponse, AdminSkillItem, AdminSkillListResponse, AdminSkillTemplate, CosStatus, CosStatusResponse } from "../types";
 import "element-plus/es/components/alert/style/css";
@@ -210,6 +219,7 @@ const activePath = ref("");
 const activeIsMain = ref(false);
 const editorContent = ref("");
 const savedContent = ref("");
+const previewMode = ref(false);
 const newFilePath = ref("");
 const fileCreating = ref(false);
 // ACT: 编辑器使用操作级 AbortController，关闭或切换技能后迟到的回包不会再写入新技能。
@@ -232,6 +242,7 @@ const publishCosError = ref("");
 const publishForm = ref({ name: "", version: "", displayName: "", description: "", tags: "" });
 
 const busy = computed(() => loading.value || importing.value || pendingNames.value.size > 0);
+const editorLocked = computed(() => !!editorSkill.value && pendingNames.value.has(editorSkill.value.name));
 const filteredSkills = computed(() => {
   const keyword = search.value.trim().toLowerCase();
   if (!keyword) return skills.value;
@@ -244,6 +255,19 @@ const orderedFiles = computed(() => [...files.value].sort((left, right) => {
 }));
 const editorTitle = computed(() => editorSkill.value ? `${translate("编辑技能文件")} · ${editorSkill.value.displayName || editorSkill.value.name}` : translate("编辑技能文件"));
 const dirty = computed(() => editorContent.value !== savedContent.value);
+const previewAvailable = computed(() => /\.md$/i.test(activePath.value) && !binarySuffix.test(activePath.value) && !editorReadOnly.value);
+const previewHtml = computed(() => {
+  if (!previewAvailable.value) return "";
+  const html = marked.parse(editorContent.value, { async: false, gfm: true, breaks: true }) as string;
+  return DOMPurify.sanitize(html, {
+    ALLOWED_TAGS: ["a", "p", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote", "pre", "code", "strong", "em", "del", "table", "thead", "tbody", "tr", "th", "td", "input", "span", "div"],
+    ALLOWED_ATTR: ["href", "title", "target", "rel", "class", "type", "checked", "disabled", "align"],
+    ALLOW_DATA_ATTR: false,
+  });
+});
+watch(activePath, path => {
+  if (path && !/\.md$/i.test(path)) previewMode.value = false;
+});
 
 function isSafeSegment(part: string) {
   return !!part && part !== "." && part !== ".."
@@ -327,6 +351,41 @@ function fileToBase64(file: File) {
   });
 }
 
+async function removeSkill(item: AdminSkillItem) {
+  if (busy.value || item.builtin || pendingNames.value.has(item.name)) return;
+  if (editorSkill.value?.name === item.name && editorSaving.value) return;
+  const notes = [translate("删除后将移除该技能目录及全部参考文件，且无法恢复。")];
+  if (editorSkill.value?.name === item.name && dirty.value && !editorReadOnly.value) {
+    notes.push(translate("当前编辑器有未保存的修改，删除后将一并丢失。"));
+  }
+  if (item.boundExperts.length) {
+    notes.push(translate("该技能已被以下技能专家引用：") + item.boundExperts.map(expert => expert.name).join("、") + translate("，删除后这些专家将无法继续使用该技能。"));
+  }
+  try {
+    await ElMessageBox.confirm(notes.join(" "), translate("删除技能"), {
+      confirmButtonText: translate("确认删除"),
+      cancelButtonText: translate("取消"),
+      type: "warning",
+      confirmButtonClass: "el-button--danger",
+    });
+  } catch { return; }
+  pendingNames.value.add(item.name);
+  try {
+    await props.request<unknown>({ method: "DELETE", url: "/api/multiTenant/skills/remove", data: { name: item.name }, signal: lifetime.signal });
+    if (lifetime.signal.aborted) return;
+    if (editorSkill.value?.name === item.name) {
+      abortEditor();
+      editorVisible.value = false;
+    }
+    ElMessage.success(translate("技能已删除"));
+    await load();
+  } catch (cause) {
+    errorMessage(cause, translate("删除技能失败"));
+  } finally {
+    pendingNames.value.delete(item.name);
+  }
+}
+
 async function importSkill(event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
@@ -378,6 +437,7 @@ function resetEditor() {
   activeIsMain.value = false;
   editorContent.value = "";
   savedContent.value = "";
+  previewMode.value = false;
   newFilePath.value = "";
   editorError.value = "";
   editorReadOnly.value = "";
@@ -427,7 +487,7 @@ async function readFile(path: string, controller: AbortController, skillName: st
   savedContent.value = editorContent.value;
 }
 
-async function openEditor(item: AdminSkillItem) {
+async function openEditor(item: AdminSkillItem, options?: { preview?: boolean }) {
   if (busy.value) return;
   abortEditor();
   const controller = new AbortController();
@@ -436,6 +496,7 @@ async function openEditor(item: AdminSkillItem) {
   editorSkill.value = item;
   editorError.value = "";
   editorReadOnly.value = "";
+  previewMode.value = options?.preview === true;
   editorContent.value = "";
   savedContent.value = "";
   files.value = [];
@@ -461,7 +522,7 @@ async function openEditor(item: AdminSkillItem) {
 async function selectFile(path: string) {
   const controller = editorController;
   const skillName = editorSkill.value?.name;
-  if (!controller || !skillName || editorLoading.value || path === activePath.value) return;
+  if (!controller || !skillName || editorLoading.value || editorLocked.value || path === activePath.value) return;
   if (dirty.value) {
     try {
       await ElMessageBox.confirm(translate("当前文件有未保存的修改，切换文件将丢失这些修改，是否继续？"), translate("切换文件"), {
@@ -485,7 +546,7 @@ async function saveActiveFile() {
   const controller = editorController;
   const skillName = editorSkill.value?.name;
   const requestPath = activePath.value;
-  if (!controller || !skillName || !requestPath || editorSaving.value || !dirty.value || editorReadOnly.value) return;
+  if (!controller || !skillName || !requestPath || editorSaving.value || editorLocked.value || !dirty.value || editorReadOnly.value) return;
   editorSaving.value = true;
   editorError.value = "";
   try {
@@ -521,7 +582,7 @@ async function closeEditor(done: () => void) {
 async function createReference() {
   const controller = editorController;
   const skillName = editorSkill.value?.name;
-  if (!controller || !skillName || editorLoading.value || fileCreating.value) return;
+  if (!controller || !skillName || editorLoading.value || editorLocked.value || fileCreating.value) return;
   const path = newFilePath.value.trim();
   if (!path.endsWith(".md") || !isSafeRelativePath(path)) {
     editorError.value = translate("请输入合法的相对路径，例如 references/guide.md。");
@@ -897,9 +958,10 @@ onBeforeUnmount(() => {
         text-align: left;
         cursor: pointer;
 
+        &:disabled { cursor: not-allowed; opacity: 0.6; }
         .fileName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         svg { flex-shrink: 0; }
-        &:hover { background: var(--el-fill-color); }
+        &:hover:not(:disabled) { background: var(--el-fill-color); }
         &:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: -2px; }
         &.active { background: var(--el-color-primary-light-9); color: var(--el-color-primary); }
       }
@@ -939,7 +1001,15 @@ onBeforeUnmount(() => {
         strong { min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
       }
 
+      .sourceActions {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
       .el-button { min-height: 36px; margin: 0; }
+      .el-button + .el-button { margin-left: 0; }
     }
 
     .fieldHint { margin: 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.6; }
@@ -953,6 +1023,72 @@ onBeforeUnmount(() => {
         line-height: 1.7;
         tab-size: 2;
       }
+    }
+
+    .markdownPreview {
+      flex: 1;
+      min-height: 480px;
+      max-height: 70vh;
+      padding: 20px 22px;
+      overflow: auto;
+      border: 1px solid var(--el-border-color-light);
+      border-radius: var(--el-border-radius-base);
+      background: var(--el-bg-color);
+      color: var(--el-text-color-primary);
+      font-size: 14px;
+      line-height: 1.75;
+      overflow-wrap: anywhere;
+
+      :deep(h1), :deep(h2), :deep(h3), :deep(h4), :deep(h5), :deep(h6) {
+        margin: 1.25em 0 0.6em;
+        font-weight: 600;
+        line-height: 1.4;
+
+        &:first-child { margin-top: 0; }
+      }
+      :deep(h1) { font-size: 22px; padding-bottom: 8px; border-bottom: 1px solid var(--el-border-color-lighter); }
+      :deep(h2) { font-size: 18px; padding-bottom: 6px; border-bottom: 1px solid var(--el-border-color-lighter); }
+      :deep(h3) { font-size: 16px; }
+      :deep(p), :deep(ul), :deep(ol), :deep(blockquote), :deep(pre), :deep(table) { margin: 0 0 1em; }
+      :deep(ul), :deep(ol) { padding-left: 1.5em; }
+      :deep(li + li) { margin-top: 4px; }
+      :deep(a) { color: var(--el-color-primary); text-decoration: none; }
+      :deep(a:hover) { text-decoration: underline; }
+      :deep(code) {
+        padding: 2px 5px;
+        border-radius: 4px;
+        background: var(--el-fill-color-light);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.92em;
+      }
+      :deep(pre) {
+        padding: 12px 14px;
+        overflow: auto;
+        border-radius: 8px;
+        background: var(--el-fill-color-light);
+
+        code { padding: 0; background: transparent; }
+      }
+      :deep(blockquote) {
+        padding: 6px 14px;
+        border-left: 3px solid var(--el-border-color);
+        color: var(--el-text-color-regular);
+        background: var(--el-fill-color-lighter);
+      }
+      :deep(table) {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      :deep(th), :deep(td) {
+        padding: 8px 10px;
+        border: 1px solid var(--el-border-color-light);
+        text-align: left;
+        vertical-align: top;
+      }
+      :deep(th) { background: var(--el-fill-color-light); font-weight: 600; }
+      :deep(hr) { margin: 1.4em 0; border: 0; border-top: 1px solid var(--el-border-color-lighter); }
+      :deep(input[type="checkbox"]) { margin-right: 6px; vertical-align: middle; }
     }
   }
 }

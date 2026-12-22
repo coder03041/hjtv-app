@@ -24,6 +24,9 @@ import { createAssetContext } from "@/agent/assets";
 import { readDocument } from "@/utils/documents";
 import { createMcpAgentTools } from "@/utils/mcp/servers";
 import { createPluginMarketTools } from "./pluginMarket";
+import { createComposeVideoTool } from "./composeVideo";
+import { createInspectMediaTool } from "./inspectMedia";
+import { createWaitMediaTaskTool } from "./waitMediaTask";
 import { currentIdentity } from "@/utils/multiTenant/context";
 import { modelGateway, requireDirectModelAccess } from "@/utils/multiTenant/gateway";
 import { isEnabled as isMultiTenantEnabled } from "@/utils/multiTenant/mode";
@@ -49,7 +52,7 @@ export function isTenantToolAllowed(tool: ToolDefinition & { type?: unknown }) {
   return ![tool.name, tool.label, tool.type].some(tenantToolLabelBlocked);
 }
 
-export function createAgentToolContext(cwd: string, config: Record<string, unknown> = {}, canvas?: CanvasContext, question?: QuestionContext, workspaceAvailable = true): ToolContext {
+export function createAgentToolContext(cwd: string, config: Record<string, unknown> = {}, canvas?: CanvasContext, question?: QuestionContext, workspaceAvailable = true, preferredSkillNames?: readonly string[]): ToolContext {
   const actor = currentIdentity();
   const tenantUser = isMultiTenantEnabled() && actor?.role !== "admin";
   const sourceCanvas = canvas;
@@ -194,7 +197,7 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
       await copyFile(source, destination, exclusive ? constants.COPYFILE_EXCL : 0);
     }),
   };
-  const skillContext = workspaceAvailable ? createSkillContext(cwd) : undefined;
+  const skillContext = workspaceAvailable ? createSkillContext(cwd, preferredSkillNames) : undefined;
   const assertFfmpegAllowed = () => {
     if (tenantUser) throw Object.assign(new Error("当前账号无权限使用 FFmpeg 工具"), { status: 403 });
   };
@@ -265,12 +268,12 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
   };
 }
 
-export async function createAgentTools(cwd: string, canvas?: CanvasContext, question?: QuestionContext, includeMcp = true): Promise<ToolDefinition[]> {
+export async function createAgentTools(cwd: string, canvas?: CanvasContext, question?: QuestionContext, includeMcp = true, preferredSkillNames?: readonly string[]): Promise<ToolDefinition[]> {
   const tenantUser = isMultiTenantEnabled() && currentIdentity()?.role !== "admin";
   const tools = tenantUser ? [] : createPluginMarketTools(question);
   // 记录工具来源：重名时报出两个插件，例如旧版 word3dMap 节点与内置白模预演都提供 kilnPrepare。
   const names = new Map(tools.map(tool => [tool.name, "hjtv"]));
-  const context = createAgentToolContext(cwd, {}, canvas, question);
+  const context = createAgentToolContext(cwd, {}, canvas, question, true, preferredSkillNames);
   function restrictedHostTool(tool: ToolDefinition) {
     return tenantUser && !isTenantToolAllowed(tool as ToolDefinition & { type?: unknown });
   }
@@ -323,5 +326,10 @@ export async function createAgentTools(cwd: string, canvas?: CanvasContext, ques
     });
   }
   if (includeMcp && !tenantUser) appendTools(await createMcpAgentTools(), "", "MCP");
+  appendTools([
+    createComposeVideoTool(cwd),
+    createInspectMediaTool(cwd),
+    createWaitMediaTaskTool(cwd),
+  ], "", "hjtv");
   return tools;
 }

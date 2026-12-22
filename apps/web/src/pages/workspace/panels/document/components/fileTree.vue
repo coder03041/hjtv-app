@@ -350,7 +350,16 @@ function itemTitle(item: FileTreeItem) {
   return item.displayLabel ? `${item.displayLabel}\nID: ${item.nodeId}\n${item.path}\n${item.nodeLocations?.join("\n") ?? ""}`
     : item.type === "node" ? `${item.name}\nID: ${item.nodeId}\n${item.path}` : searchTerm.value.trim() ? item.path : item.name;
 }
-onMounted(() => { void listExtensions().catch(showActionError); });
+function handleWorkspaceFilesChanged(event: Event) {
+  const detail = (event as CustomEvent<{ directory?: string }>).detail;
+  if (!detail?.directory || detail.directory !== directory.value) return;
+  refreshTree();
+}
+
+onMounted(() => {
+  void listExtensions().catch(showActionError);
+  window.addEventListener("toonflow:workspace-files-changed", handleWorkspaceFilesChanged);
+});
 
 async function openMenu(event: Event, item: FileTreeItem) {
   event.preventDefault();
@@ -672,7 +681,7 @@ async function createEntry(folder: boolean, item = currentItem()) {
 
 watch(directory, () => { clipboard.value = undefined; focusedItem.value = undefined; locatingKey = undefined; menu.value?.handleClose(); loadTreeState(); refreshTree(); }, { flush: "sync", immediate: true });
 watch(() => props.params?.params.revision, refreshTree);
-onBeforeUnmount(() => { clearDrag(); treeVersion.value++; searchRevision++; treeController.abort(); assetNodes.clear(); menu.value?.handleClose(); });
+onBeforeUnmount(() => { window.removeEventListener("toonflow:workspace-files-changed", handleWorkspaceFilesChanged); clearDrag(); treeVersion.value++; searchRevision++; treeController.abort(); assetNodes.clear(); menu.value?.handleClose(); });
 
 async function readCanvasItems(currentDirectory: string, path: string, signal: AbortSignal) {
   signal.throwIfAborted();

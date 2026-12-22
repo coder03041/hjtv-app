@@ -25,6 +25,7 @@ declare module 'vue' {
     CanvasLayoutPreview: typeof import('./../components/canvasLayoutPreview.vue')['default']
     CanvasSelectionPreview: typeof import('./../components/updateBox/canvasSelectionPreview.vue')['default']
     CanvasShortcuts: typeof import('./../components/settings/panels/general/canvasShortcuts.vue')['default']
+    ComposeVideoResult: typeof import('./../components/agent/composeVideoResult.vue')['default']
     ContextUsage: typeof import('./../components/agent/conversation/contextUsage.vue')['default']
     Conversation: typeof import('./../components/agent/conversation.vue')['default']
     DesktopQuit: typeof import('./../components/desktopQuit.vue')['default']

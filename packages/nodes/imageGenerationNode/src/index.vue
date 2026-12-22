@@ -181,7 +181,7 @@ const toolDialog = ref<InstanceType<typeof mediaToolDialog>>();
 const toolsDisabled = computed(() => !!(generating.value || deleting.value || uploading.value || editor.value?.busy || lighting.value?.generating || multiAngle.value?.generating || gridSplit.value?.splitting || panorama.value?.busy));
 const gridSplit = ref<InstanceType<typeof imageGridSplit>>();
 const editor = ref<InstanceType<typeof imageEditor>>();
-const generateInpaint = useImageInpaint((input, signal, recoveryData) => generationState.generate("image", input, signal, recoveryData));
+const generateInpaint = useImageInpaint((input, signal, recoveryData, autoCreation) => generationState.generate("image", input, signal, recoveryData, autoCreation));
 const paintToolbar = ref<HTMLElement>();
 const lighting = ref<InstanceType<typeof imageLighting>>();
 const lightingTarget = ref<HTMLElement>();
@@ -347,7 +347,7 @@ async function confirmInpaint() {
   await inpaintEditor.createInpaint({ prompt, images }, new AbortController().signal);
 }
 
-async function startGeneration() {
+async function startGeneration(autoCreation = false) {
   if (toolDialog.value?.busy) throw new Error("图片处理中，请稍后重试");
   if (cancelling.value) throw new Error("任务正在取消，请稍后重试");
   if (generating.value) throw new Error("图片正在生成，请等待完成");
@@ -373,8 +373,8 @@ async function startGeneration() {
   // ACT: 工具立即返回；任务身份先保存，卸载只停止等待，重新打开后复查。
   generation = generationState.run(async directory => {
     const [result] = inpaintData
-      ? await generateInpaint({ ...JSON.parse(JSON.stringify(input)), directory }, inpaintData, controller.signal)
-      : await generationState.generate("image", { ...input, directory }, controller.signal);
+      ? await generateInpaint({ ...JSON.parse(JSON.stringify(input)), directory }, inpaintData, controller.signal, undefined, autoCreation)
+      : await generationState.generate("image", { ...input, directory }, controller.signal, undefined, autoCreation);
     controller.signal.throwIfAborted();
     if (!result) throw new Error("供应商未返回图片");
     outputs.value.image = { dataType: "IMAGE", value: { url: result.path, mimeType: result.mimeType } };
@@ -517,9 +517,9 @@ nodeTools.register({
   name: "generateImage",
   description: "启动此节点的后台普通图片生成，使用普通生成提示词、模型、分辨率、比例和参考图片；局部重绘模式下须先退出；立即返回已开始，用 getGenerationStatus 查询完成结果，cancelGeneration 停止生成",
   parameters: z.strictObject({}),
-  execute(_args, { signal }) {
+  execute(_args, { signal, autoCreation }) {
     signal?.throwIfAborted();
-    return startGeneration();
+    return startGeneration(autoCreation);
   },
 });
 </script>

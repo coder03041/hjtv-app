@@ -1,6 +1,6 @@
-import { dirname, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
-import { lstat, readFile, writeAtomic, withFileAccess } from "@toonflow/file";
+import { createReadStream, lstat, readFile, realpath, writeAtomic, withFileAccess } from "@toonflow/file";
 import { loadSkillsFromDir, parseFrontmatter } from "@earendil-works/pi-coding-agent";
 import { getDefaultSkillExperts, normalizeSkillExperts, skillExpertsListSchema, skillExpertsRevisionSchema, toPublicSkillExperts } from "@toonflow/multi-tenant-experts";
 import type { PublicSkillExpert, SkillExpert, SkillExpertSkillOption, SkillExpertsSnapshot } from "@toonflow/multi-tenant-experts";
@@ -9,6 +9,7 @@ import conf from "@/utils/conf";
 import { isEnabled } from "@/utils/multiTenant/mode";
 import { readSkillExpertsInternal, saveSkillExpertsStandalone } from "@/utils/multiTenant";
 import { isEnabled as isSkillEnabled } from "@/utils/skills/files";
+import { isWithin } from "@/utils/workspace/files";
 import { genericAutoCreationDefaults } from "@/agent/runtime/prompt";
 
 const standaloneExpertsSchema = z.strictObject({
@@ -28,8 +29,21 @@ const expertAutoDefaults: Record<string, string> = {
   viralRemake: "9:16 竖屏、15–30 秒、参考视频逐镜节奏复刻、角色/产品锚点锁定 + 首中尾关键帧反推 + 防穿帮动作适配 + 中英双语生成提示词",
 };
 
-export function getExpertAutoDefaults(expertId?: string) {
-  return expertId && Object.hasOwn(expertAutoDefaults, expertId) ? expertAutoDefaults[expertId]! : genericAutoCreationDefaults;
+const skillAutoDefaults: Record<string, string> = {
+  ...expertAutoDefaults,
+  workflow: "9:16 竖屏、30 秒、实拍商业高质感、黄金前 3 秒钩子 + 完整剧本/分镜与核心资产参考图 + 清晰卖点递进 + 配音字幕合成",
+  v118workflow: "9:16 竖屏短剧、单集 60–90 秒、剧本总画布/资产画布/分集制作画布、统一角色场景锚点 + 逐镜台本与成片字幕",
+  canvas: "9:16 竖屏、30 秒、按画布节点完成分镜与媒体资产，统一画幅适配并合成最终成片 mp4",
+};
+
+export function getExpertAutoDefaults(expertId?: string, prompt?: string) {
+  const skillName = prompt?.match(/^\s*\/skill:([A-Za-z0-9_-]+)(?=\s|$)/)?.[1];
+  if (skillName && Object.hasOwn(skillAutoDefaults, skillName)) return skillAutoDefaults[skillName]!;
+  if (expertId) {
+    if (Object.hasOwn(expertAutoDefaults, expertId)) return expertAutoDefaults[expertId]!;
+    if (Object.hasOwn(skillAutoDefaults, expertId)) return skillAutoDefaults[expertId]!;
+  }
+  return genericAutoCreationDefaults;
 }
 
 async function readExpertDataSource() {
@@ -155,22 +169,101 @@ export async function listPublicExperts(): Promise<PublicSkillExpert[]> {
   return (await listPublicExpertCatalog()).items;
 }
 
-export async function buildExpertSystemPrompt(expertId: string, availableSkills: readonly { name: string }[]) {
+const preloadSkillCharLimit = 12000;
+const preloadSkillByteLimit = preloadSkillCharLimit * 4;
+const preloadTotalCharLimit = 20000;
+type ExpertAvailableSkill = { name: string; filePath?: string };
+export type ExpertPromptContext = { prompt: string; skillNames: string[] };
+
+async function resolveVerifiedSkillDocument(filePath: string, cwd?: string) {
+  const roots = [join(dirname(conf.path), "skills"), ...(cwd ? [join(cwd, "skill")] : [])].map(root => resolve(root));
+  for (const root of roots) {
+    if (!isWithin(root, filePath)) continue;
+    try {
+      const rootInfo = await lstat(root);
+      if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) return "";
+      const actualRoot = await realpath(root);
+      const offset = relative(root, filePath);
+      const parts = offset.split(sep).filter(Boolean);
+      if (!parts.length || parts.some(part => part === "." || part === "..")) return "";
+      let current = root;
+      for (const [index, part] of parts.entries()) {
+        current = resolve(current, part);
+        const info = await lstat(current);
+        if (info.isSymbolicLink() || (index === parts.length - 1 ? !info.isFile() : !info.isDirectory())) return "";
+      }
+      if (!isWithin(actualRoot, await realpath(filePath))) return "";
+      return filePath;
+    } catch {
+      return "";
+    }
+  }
+  return "";
+}
+
+async function readBoundSkillDocument(skill: ExpertAvailableSkill, cwd?: string) {
+  const filePath = await resolveVerifiedSkillDocument(skill.filePath ?? "", cwd);
+  if (!filePath) return "";
+  try {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    // ACT: 多读 1 字节识别超限；流式读取避免 lstat 与读取之间的文件增长读入大文件。
+    for await (const chunk of createReadStream(filePath, { end: preloadSkillByteLimit })) {
+      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      size += bytes.byteLength;
+      if (size > preloadSkillByteLimit) return "";
+      chunks.push(bytes);
+    }
+    const content = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, size)).trim();
+    return content.length <= preloadSkillCharLimit ? content : "";
+  } catch {
+    return "";
+  }
+}
+
+export async function buildExpertPromptContext(expertId: string, availableSkills: readonly ExpertAvailableSkill[], cwd?: string): Promise<ExpertPromptContext> {
   let snapshot: SkillExpertsSnapshot;
   try {
     snapshot = await readActiveExperts();
   } catch (error) {
     if ((error as { code?: unknown }).code === "invalidDataSourceConfig") throw error;
     console.warn("加载技能专家配置失败，跳过专家提示注入", error);
-    return "";
+    return { prompt: "", skillNames: [] };
   }
   const expert = snapshot.items.find(item => item.id === expertId && item.visible);
-  if (!expert) return "";
-  const available = new Set(availableSkills.map(skill => skill.name));
-  const skills = expert.skillNames.filter(name => available.has(name));
-  return [
+  if (!expert) return { prompt: "", skillNames: [] };
+  const available = new Map(availableSkills.map(skill => [skill.name, skill]));
+  const skillNames = expert.skillNames.filter(name => available.has(name));
+  const preloaded: string[] = [];
+  const pending: string[] = [];
+  let totalChars = 0;
+  for (const name of skillNames) {
+    const content = await readBoundSkillDocument(available.get(name)!, cwd);
+    if (content && totalChars + content.length <= preloadTotalCharLimit) {
+      totalChars += content.length;
+      preloaded.push([
+        `### 已预加载技能主文档：${name}`,
+        "以下为该技能完整的 SKILL.md，直接遵循即可，无需再次读取主文件；其引用的 references 仍需通过 skillOperator(action=\"read\", ...) 按需读取。",
+        content,
+      ].join("\n\n"));
+    } else {
+      pending.push(name);
+    }
+  }
+  const lines = [
     `## 当前创作专家：${expert.name}`,
     expert.systemPrompt,
-    skills.length ? `请优先通过 skillOperator 或 read 加载并遵循以下技能的 SKILL.md：${skills.join("、")}` : "",
-  ].filter(Boolean).join("\n\n");
+    skillNames.length
+      ? `请优先遵循以下绑定技能：${skillNames.join("、")}`
+      : "",
+    ...preloaded,
+    pending.length
+      ? `以下绑定技能主文档未预加载（体积较大或暂不可读），执行前请先用 skillOperator(action="read") 读取：${pending.join("、")}`
+      : "",
+  ];
+  return { prompt: lines.filter(Boolean).join("\n\n"), skillNames };
+}
+
+export async function buildExpertSystemPrompt(expertId: string, availableSkills: readonly ExpertAvailableSkill[], cwd?: string) {
+  return (await buildExpertPromptContext(expertId, availableSkills, cwd)).prompt;
 }

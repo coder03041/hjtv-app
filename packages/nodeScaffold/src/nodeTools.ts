@@ -10,7 +10,7 @@ export interface NodeToolDefinition<Schema extends z.ZodType = z.ZodType> {
   name: string;
   description: string;
   parameters: Schema;
-  execute(args: z.output<Schema>, context: { signal?: AbortSignal }): unknown | Promise<unknown>;
+  execute(args: z.output<Schema>, context: { signal?: AbortSignal; autoCreation?: boolean }): unknown | Promise<unknown>;
 }
 
 type RegisteredNodeTool = NodeToolInfo & Pick<NodeToolDefinition, "execute">;
@@ -129,7 +129,7 @@ export function useNodeToolsContext(flow = useVueFlow()) {
     get tools() { return [...list([...index.nodes.keys()])]; },
     get version() { return index.version; },
     list,
-    async call({ nodeId, name, args }, signal) {
+    async call({ nodeId, name, args }, signal, options) {
       const timeout = AbortSignal.timeout(120000);
       const callSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
       callSignal.throwIfAborted();
@@ -143,7 +143,7 @@ export function useNodeToolsContext(flow = useVueFlow()) {
           Promise.resolve().then(() => {
             callSignal.throwIfAborted();
             if (registry.get(key) !== entry || !flow.findNode(nodeId)) throw new Error("节点函数已卸载或不属于本轮画布");
-            return entry.execute(args, { signal: callSignal });
+            return entry.execute(args, { signal: callSignal, autoCreation: options?.autoCreation });
           }),
           new Promise<never>((_resolve, reject) => {
             cancel = () => reject(callSignal.reason);

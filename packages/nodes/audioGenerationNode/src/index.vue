@@ -214,7 +214,7 @@ function selectModel(value: string) {
   if (value) modelMemory.set(value);
 }
 
-async function startGeneration() {
+async function startGeneration(autoCreation = false) {
   if (cancelling.value) throw new Error("任务正在取消，请稍后重试");
   if (busy.value || disposed) throw new Error("音频正在处理或节点已关闭，请稍后重试");
   if (pendingRecovery.value) {
@@ -230,7 +230,7 @@ async function startGeneration() {
   const controller = new AbortController();
   generationController = controller;
   generation = generationState.run(async directory => {
-    const [result] = await generationState.generate("audio", { ...input, directory }, controller.signal);
+    const [result] = await generationState.generate("audio", { ...input, directory }, controller.signal, undefined, autoCreation);
     controller.signal.throwIfAborted();
     if (!result) throw new Error("供应商未返回音频");
     outputs.value.audio = { dataType: "AUDIO", value: { url: result.path, mimeType: result.mimeType } };
@@ -348,9 +348,9 @@ nodeTools.register({
   name: "generateAudio",
   description: "使用当前提示词、模型、语种、采样率、格式和可选参考图片或音频启动后台生成；图片与音频互斥且合计最多一个，文本不限；立即返回已开始，用 getGenerationStatus 查询结果、cancelGeneration 停止",
   parameters: z.strictObject({}),
-  execute(_args, { signal }) {
+  execute(_args, { signal, autoCreation }) {
     signal?.throwIfAborted();
-    return startGeneration();
+    return startGeneration(autoCreation);
   },
 });
 </script>

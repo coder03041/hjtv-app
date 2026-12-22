@@ -3,7 +3,7 @@
     <span class="directoryName">{{ selectedDirectoryName }}</span>
     <component :is="dialogVisible ? IconChevronUp : IconChevronDown" :size="14" aria-hidden="true" />
   </el-button>
-  <el-dialog v-model="dialogVisible" :title="!publicWeb && isLocalMobile ? '选择手机工作目录' : '选择服务器工作目录'" width="min(680px, 92vw)" appendToBody :closeOnClickModal="!editing" :closeOnPressEscape="!editing" :showClose="!editing" @close="finishSelection?.(null)">
+  <el-dialog v-model="dialogVisible" :title="!publicWeb && isLocalMobile ? '选择手机工作空间' : '选择或新建服务器工作空间'" width="min(680px, 92vw)" appendToBody :closeOnClickModal="!editing" :closeOnPressEscape="!editing" :showClose="!editing" @close="finishSelection?.(null)">
     <div class="workspaceBrowser">
       <div class="directoryHeader">
         <el-button :icon="IconArrowLeft" circle :disabled="loading || editing || !listing?.path" aria-label="上一级目录" @click="loadDirectory(listing?.parent ?? '')" />
@@ -11,7 +11,7 @@
         <el-button :icon="IconFolderPlus" :disabled="loading || editing || !listing || !!browseError" @click="manageEntry('mkdir')">新建文件夹</el-button>
       </div>
       <el-alert v-if="browseError" :title="browseError" type="error" :closable="false" />
-      <el-text v-if="listing && !listing.path && !browseError" class="rootHint" type="info" size="small">{{ translate("请先选择一个空文件夹作为工作目录，画布和素材会保存在这里。") }}</el-text>
+      <el-text v-if="listing && !listing.path && !browseError" class="rootHint" type="info" size="small">{{ translate("请选择一个空文件夹作为工作目录，或点击下方“新建工作空间”创建一个新的空文件夹。") }}</el-text>
       <el-table v-loading="loading" :data="listing?.entries ?? []" height="300" emptyText="当前目录为空">
         <el-table-column label="名称" minWidth="160">
           <template #default="{ row }">
@@ -29,6 +29,7 @@
     </div>
     <template #footer>
       <el-button :disabled="editing" @click="dialogVisible = false">取消</el-button>
+      <el-button :icon="IconFolderPlus" :disabled="loading || editing || !listing || !!browseError" @click="createWorkspaceFolder">新建工作空间</el-button>
       <el-button type="primary" :disabled="loading || editing || !listing || !listing.path || !!browseError" @click="confirmDirectory">选择此目录</el-button>
     </template>
   </el-dialog>
@@ -152,6 +153,34 @@ async function manageEntry(action: "mkdir" | "rename" | "remove", entry?: Worksp
   } catch (error) {
     if (error !== "cancel" && error !== "close") ElMessage.error(axios.isAxiosError<{ message?: string }>(error)
       ? error.response?.data?.message || "操作失败，请重试" : error instanceof Error ? error.message : "操作失败，请重试");
+  } finally { editing.value = false; }
+}
+
+async function createWorkspaceFolder() {
+  const directory = listing.value;
+  if (!directory || loading.value || editing.value || browseError.value) return;
+  editing.value = true;
+  try {
+    const { value } = await ElMessageBox.prompt("请输入新工作空间的文件夹名称，创建后立即作为当前工作空间。", "新建工作空间", {
+      inputValue: "新工作空间",
+      inputValidator: value => {
+        const name = value?.trim();
+        return !!name && name !== "." && name !== ".." && !/[\\/:*?"<>|\u0000-\u001f]/.test(name) || "请输入有效的单个文件夹名称";
+      },
+      confirmButtonText: "创建并使用", cancelButtonText: "取消",
+    });
+    const name = value.trim();
+    const files = useWorkspaceFiles(directory.absolutePath);
+    await files.mkdir(name);
+    const nextPath = [directory.path, name].filter(Boolean).join("/");
+    await loadDirectory(nextPath);
+    if (browseError.value || !listing.value || listing.value.path !== nextPath) return;
+    selectedDirectory.value = listing.value.absolutePath;
+    finishSelection?.(listing.value.absolutePath);
+    dialogVisible.value = false;
+  } catch (error) {
+    if (error !== "cancel" && error !== "close") ElMessage.error(axios.isAxiosError<{ message?: string }>(error)
+      ? error.response?.data?.message || "新建工作空间失败，请重试" : error instanceof Error ? error.message : "新建工作空间失败，请重试");
   } finally { editing.value = false; }
 }
 

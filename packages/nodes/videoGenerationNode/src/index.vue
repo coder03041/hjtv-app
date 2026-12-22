@@ -707,7 +707,7 @@ function selectModel(value: string) {
   if (value) modelMemory.set(value);
 }
 
-async function startGeneration() {
+async function startGeneration(autoCreation = false) {
   if (actions.value?.processing) throw new Error("视频处理中，请稍后重试");
   if (cancelling.value) throw new Error("任务正在取消，请稍后重试");
   if (generating.value) throw new Error("视频正在生成，请等待完成");
@@ -737,7 +737,7 @@ async function startGeneration() {
   // ACT: 工具立即返回；任务身份先保存，卸载只停止等待，重新打开后复查。
   generation = generationState.run(async directory => {
     if (!retake) {
-      const [result] = await generationState.generate("video", { ...inputs[0]!, directory }, controller.signal);
+      const [result] = await generationState.generate("video", { ...inputs[0]!, directory }, controller.signal, undefined, autoCreation);
       controller.signal.throwIfAborted();
       if (!result) throw new Error("供应商未返回视频");
       outputs.value.video = { dataType: "VIDEO", value: { url: result.path, mimeType: result.mimeType } };
@@ -758,7 +758,7 @@ async function startGeneration() {
       items.push({ input: { ...inputs[index]!, videos: [{ path: videoPath, mimeType: "video/mp4" }], directory }, recoveryData: { source: retake.source, ...clip, duration } });
     }
     retakeStage.value = `正在生成 ${items.length} 个片段…`;
-    const results = await generationState.generateBatch("video", items, controller.signal);
+    const results = await generationState.generateBatch("video", items, controller.signal, autoCreation);
     const [result] = await applyRetake(results, items.map(item => item.recoveryData), controller.signal);
     controller.signal.throwIfAborted();
     outputs.value.video = { dataType: "VIDEO", value: { url: result!.path, mimeType: result!.mimeType } };
@@ -897,9 +897,9 @@ nodeTools.register({
   name: "generateVideo",
   description: "启动此节点的后台视频生成，使用当前提示词、模型、模式、时长、分辨率、比例和参考素材；立即返回已开始，用 getGenerationStatus 查询完成结果，cancelGeneration 停止生成",
   parameters: z.strictObject({}),
-  execute(_args, { signal }) {
+  execute(_args, { signal, autoCreation }) {
     signal?.throwIfAborted();
-    return startGeneration();
+    return startGeneration(autoCreation);
   },
 });
 </script>

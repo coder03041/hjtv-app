@@ -390,6 +390,8 @@
         "@toonflow/multi-tenant-models": "workspace:*",
         "@toonflow/multi-tenant-source-mapping": "workspace:*",
         "@toonflow/provider-web": "workspace:*",
+        "dompurify": "3.4.16",
+        "marked": "18.0.13",
       },
       "devDependencies": {
         "typescript": "~6.0.3",

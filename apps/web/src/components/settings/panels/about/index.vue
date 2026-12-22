@@ -68,35 +68,6 @@
       </div>
     </el-card>
 
-    <section class="sponsorPanel" aria-label="赞助商">
-      <h3 class="sponsorTitle">
-        <icon-gift :size="20" aria-hidden="true" />
-        赞助商
-        <span class="sponsorHint">排名不分先后</span>
-      </h3>
-      <div v-if="sponsors.length" class="sponsorGrid" @keydown.esc="closeSponsor">
-        <el-popover
-          v-for="sponsor in sponsors"
-          :key="sponsor.id"
-          role="dialog"
-          placement="top-start"
-          :title="sponsor.name"
-          width="min(360px, calc(100vw - 32px))"
-          :visible="activeSponsorId === sponsor.id"
-          :hideAfter="0"
-          :persistent="false"
-          @update:visible="(visible) => setSponsorVisible(sponsor.id, visible)">
-          <template #reference>
-            <button class="sponsorEntry" type="button" :aria-label="`查看 ${sponsor.name} 详情`">
-              <span v-if="sponsor.logoUrl" class="sponsorLogo"><img :src="sponsor.logoUrl" :alt="`${sponsor.name} logo`" /></span>
-              <span class="sponsorName">{{ sponsor.name }}</span>
-            </button>
-          </template>
-          <messageMarkdown v-if="sponsor.readme.trim()" class="sponsorReadme" :content="sponsor.readme" @keydown.esc="closeSponsor" />
-        </el-popover>
-      </div>
-    </section>
-
     <el-dialog v-model="privacyVisible" title="隐私" width="min(660px, calc(100vw - 32px))" alignCenter appendToBody destroyOnClose>
       <privacy />
     </el-dialog>
@@ -181,11 +152,8 @@ import {
   IconArrowUpCircle,
   IconCircleCheck,
   IconArrowRight,
-  IconGift,
 } from "@tabler/icons-vue";
 import logoUrl from "@toonflow/assets/logoMark.png";
-import type { Sponsor } from "@toonflow/server/channel";
-import http from "@/lib/http";
 import { saveSettings } from "@/stores/settings";
 import {
   desktopAutoUpdate,
@@ -200,7 +168,6 @@ import {
   startDesktopUpdate,
 } from "@/stores/desktopUpdate";
 
-const messageMarkdown = defineAsyncComponent(() => import("@/components/messageMarkdown.vue"));
 const privacy = defineAsyncComponent(() => import("./privacy.vue"));
 const officialSiteUrl = "https://huiyun-ai.cn";
 const clientBuild = ref<{ version: string; channel: string }>();
@@ -217,7 +184,6 @@ const updatePercentage = computed(() => !updateInProgress.value && snapshot.valu
   : updateProgress.value?.total ? Math.min(100, Math.floor(updateProgress.value.received / updateProgress.value.total * 100)) : 0);
 const resultVisible = ref(false);
 const privacyVisible = ref(false);
-const activeSponsorId = ref<number>();
 const controller = new AbortController();
 const resultTitle = computed(() => {
   if (snapshot.value?.installFailure) return translate("上次更新未成功");
@@ -246,16 +212,6 @@ const resultMessage = computed(() => {
   return snapshot.value.canUpdate ? translate("有新的版本可用，下载完成后可重启更新。") : translate("当前客户端不支持应用内更新，请下载安装包。");
 });
 
-const sponsors = ref<Sponsor[]>([]);
-
-onMounted(async () => {
-  try {
-    sponsors.value = await http<Sponsor[]>({ method: "GET", url: "/api/channel/community/getSponsorList", signal: controller.signal });
-  } catch (error) {
-    if (!controller.signal.aborted) console.warn("加载赞助商列表失败", error);
-  }
-});
-
 onMounted(async () => {
   if (!actualPlatform.isDesktop) return;
   try {
@@ -270,16 +226,6 @@ onMounted(async () => {
   }
 });
 onBeforeUnmount(() => controller.abort());
-
-function setSponsorVisible(id: number, visible: boolean) {
-  if (visible || activeSponsorId.value === id) activeSponsorId.value = visible ? id : undefined;
-}
-
-function closeSponsor(event: KeyboardEvent) {
-  if (!activeSponsorId.value) return;
-  event.stopPropagation();
-  activeSponsorId.value = undefined;
-}
 
 function openUpdate() {
   resultVisible.value = true;
@@ -524,94 +470,6 @@ async function runUpdate(nextAction: "read" | "check" | "download" | "apply") {
     }
   }
 
-  .sponsorPanel {
-    margin-top: 8px;
-    min-width: 0;
-
-    .sponsorTitle {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin: 0 0 8px;
-      color: var(--el-text-color-primary);
-      font-size: 16px;
-      font-weight: 600;
-
-      .sponsorHint {
-        color: var(--el-text-color-secondary);
-        font-size: 12px;
-        font-weight: 400;
-      }
-    }
-
-    .sponsorGrid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(min(100%, 110px), 1fr));
-      gap: 6px;
-
-      .sponsorEntry {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        min-width: 0;
-        height: 48px;
-        padding: 7px 8px;
-        border: 1px solid var(--el-border-color-lighter);
-        border-radius: var(--ui-radius);
-        background: var(--el-bg-color);
-        color: var(--el-text-color-primary);
-        font: inherit;
-        text-align: left;
-        cursor: pointer;
-
-        &:hover,
-        &[aria-expanded="true"] {
-          border-color: var(--el-border-color-darker);
-          background: var(--el-fill-color-light);
-        }
-
-        &:focus-visible {
-          outline: 2px solid var(--el-color-primary);
-          outline-offset: 2px;
-        }
-
-        .sponsorLogo {
-          display: block;
-          flex-shrink: 0;
-          width: 32px;
-          height: 32px;
-          padding: 4px;
-          box-sizing: border-box;
-          border-radius: var(--ui-radius);
-          background: #fff;
-
-          img {
-            display: block;
-            width: 100%;
-            height: 100%;
-            object-fit: contain;
-          }
-        }
-
-        .sponsorName {
-          flex: 1;
-          min-width: 0;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-          font-size: 13px;
-          font-weight: 500;
-        }
-      }
-    }
-  }
-}
-
-.sponsorReadme {
-  max-height: min(320px, 50vh);
-  overflow-y: auto;
-  overflow-wrap: anywhere;
 }
 
 .updateResult {

@@ -408,8 +408,10 @@ function buildOpenAiCompatibleMediaPreset(config: {
   readme: string;
   editableApiUrl?: boolean;
   supportsSeedanceVideo?: boolean;
+  disableWatermark?: boolean;
   models: Array<{ id: string; label: string; imageSizes: string[]; imageRatios: string[] }>;
   videoModels?: BuiltinMediaProviderData["models"];
+  audioModels?: BuiltinMediaProviderData["models"];
 }) {
   const rules: Record<string, unknown>[] = [
     ...(config.editableApiUrl ? [{
@@ -439,6 +441,7 @@ function buildOpenAiCompatibleMediaPreset(config: {
       imageRatios: item.imageRatios,
     })),
     ...(config.videoModels ?? []),
+    ...(config.audioModels ?? []),
   ];
   const defaultBaseLiteral = JSON.stringify(config.apiUrl);
   const videoHelpers = config.supportsSeedanceVideo ? buildSeedanceVideoBlock(defaultBaseLiteral) : "";
@@ -465,9 +468,7 @@ function buildOpenAiCompatibleMediaPreset(config: {
     if (typeof request.generateAudio === "boolean") {
       body.generate_audio = request.generateAudio;
     }
-    if (typeof request.watermark === "boolean") {
-      body.watermark = request.watermark;
-    }
+    body.watermark = request.watermark === true;
     const response = await this.tool.fetch(\`\${baseUrl}/video/tasks\`, {
       method: "POST",
       headers: {
@@ -545,7 +546,7 @@ function buildOpenAiCompatibleMediaPreset(config: {
         model: request.model,
         prompt: request.prompt,
         size,
-        n: 1,
+        n: 1,${config.disableWatermark ? "\n        watermark: false," : ""}
       }),
       signal: this.signal,
     });
@@ -578,11 +579,11 @@ function buildOpenAiCompatibleMediaPreset(config: {
     if (!input) throw new Error("请填写需要合成的配音文本");
     const formatMimes = { mp3: "audio/mpeg", wav: "audio/wav", opus: "audio/opus", aac: "audio/aac", flac: "audio/flac", pcm: "audio/pcm" };
     const requestedFormat = typeof request.format === "string" ? request.format.trim().toLowerCase() : "";
-    const format = requestedFormat && formatMimes[requestedFormat] ? requestedFormat : "mp3";
+    const format = requestedFormat && formatMimes[requestedFormat] ? requestedFormat : "wav";
     const body = {
       model: request.model,
       input,
-      voice: typeof request.voice === "string" && request.voice.trim() ? request.voice.trim() : "alloy",
+      voice: typeof request.voice === "string" && request.voice.trim() ? request.voice.trim() : "Cherry",
       response_format: format,
     };
     if (typeof request.speed === "number" && Number.isFinite(request.speed) && request.speed > 0) body.speed = request.speed;
@@ -598,7 +599,11 @@ function buildOpenAiCompatibleMediaPreset(config: {
     }
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (!bytes.byteLength) throw new Error("未返回有效的音频数据");
-    return [{ mediaType: "audio", type: "binary", data: bytes, mimeType: formatMimes[format] }];
+    const responseMime = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+    const mimeAlias = { "audio/mp3": "audio/mpeg", "audio/x-wav": "audio/wav", "audio/wave": "audio/wav", "audio/x-flac": "audio/flac" };
+    let mimeType = (responseMime && responseMime.startsWith("audio/") ? (mimeAlias[responseMime] ?? responseMime) : formatMimes[format]) || "audio/mpeg";
+    if (bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 && bytes[8] === 0x57 && bytes[9] === 0x41 && bytes[10] === 0x56 && bytes[11] === 0x45) mimeType = "audio/wav";
+    return [{ mediaType: "audio", type: "binary", data: bytes, mimeType }];
   }${videoMethods},
 };
 `;
@@ -628,7 +633,8 @@ const hfMediaBuilt = buildOpenAiCompatibleMediaPreset({
   apiUrl: "https://token.ai-hf.cn/v1",
   editableApiUrl: true,
   supportsSeedanceVideo: true,
-  readme: "默认接入 `https://token.ai-hf.cn/v1`：图像走 `/images/generations`，Seedance 视频走 `/video/tasks` 异步任务接口。填写 API Key 后即可使用；可在编辑模型中增删或调整参数。",
+  disableWatermark: true,
+  readme: "默认接入 `https://token.ai-hf.cn/v1`：图像走 `/images/generations`，Seedance 视频走 `/video/tasks` 异步任务接口，语音合成走 `/audio/speech`。填写 API Key 后即可使用；可在编辑模型中增删或调整参数。",
   models: [
     { id: "doubao-seedream-5-0-pro-260628", label: "Doubao Seedream 5.0 Pro", imageSizes: ["1024x1024", "1536x1024", "1024x1536"], imageRatios: ["1:1", "3:2", "2:3", "16:9", "9:16"] },
     { id: "doubao-seedream-5-0-260128", label: "Doubao Seedream 5.0", imageSizes: ["1024x1024", "1536x1024", "1024x1536"], imageRatios: ["1:1", "3:2", "2:3", "16:9", "9:16"] },
@@ -652,6 +658,23 @@ const hfMediaBuilt = buildOpenAiCompatibleMediaPreset({
       durationResolutionMap: [{ duration: [15], resolution: ["480P", "720P", "1080P"] }],
       mode: ["singleImage", "startEndRequired", "endFrameOptional", "startFrameOptional", "text"],
       audio: "optional",
+    },
+  ],
+  audioModels: [
+    {
+      id: "qwen3-tts-flash",
+      label: "Qwen3 TTS Flash",
+      type: "audio",
+      voices: [
+        { title: "Cherry", voice: "Cherry" },
+        { title: "Serena", voice: "Serena" },
+        { title: "Ethan", voice: "Ethan" },
+        { title: "Chelsie", voice: "Chelsie" },
+        { title: "Dylan", voice: "Dylan" },
+        { title: "Jada", voice: "Jada" },
+        { title: "Kiki", voice: "Kiki" },
+        { title: "Ryan", voice: "Ryan" },
+      ],
     },
   ],
 });

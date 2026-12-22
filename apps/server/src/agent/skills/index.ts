@@ -23,8 +23,9 @@ export function loadAgentSkills(cwd: string, scope?: SkillScope) {
   return result;
 }
 
-export function createSkillContext(cwd: string): SkillContext {
+export function createSkillContext(cwd: string, preferredSkillNames?: readonly string[]): SkillContext {
   const skillScope = (filePath: string): SkillScope => isWithin(join(cwd, "skill"), filePath) ? "workspace" : "global";
+  const preferredOrder = new Map((preferredSkillNames ?? []).map((name, index) => [name, index]));
 
   async function locate(request: SkillLocation, create = false) {
     const scope = create ? request.scope ?? "workspace" : request.scope;
@@ -65,9 +66,17 @@ export function createSkillContext(cwd: string): SkillContext {
   }
 
   return {
-    list: scope => loadAgentSkills(cwd, scope).skills.map(({ name, description, filePath, disableModelInvocation }) => ({
-      name, description, filePath, disableModelInvocation, scope: skillScope(filePath),
-    })),
+    list: scope => {
+      const skills = loadAgentSkills(cwd, scope).skills;
+      const ordered = preferredOrder.size
+        ? skills.map((skill, index) => ({ skill, index, rank: preferredOrder.get(skill.name) ?? preferredOrder.size + index }))
+          .sort((left, right) => left.rank - right.rank)
+          .map(({ skill }) => skill)
+        : skills;
+      return ordered.map(({ name, description, filePath, disableModelInvocation }) => ({
+        name, description, filePath, disableModelInvocation, scope: skillScope(filePath),
+      }));
+    },
     async read(request, signal) {
       signal?.throwIfAborted();
       const { target, manifest, ...document } = await locate(request);

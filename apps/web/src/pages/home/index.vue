@@ -328,7 +328,7 @@ async function createProject(request?: ProjectRequest) {
     const { directory, empty, entries } = await useWorkspaceFiles(path).list();
     // 爆款复刻只允许空目录或仅含本工坊 remake 子目录的目录，避免把参考视频写进已有项目。
     const remakeOnly = empty || (entries.length === 1 && entries[0]?.name === "remake" && entries[0]?.type === "directory");
-    if (request && !(request.allowRemakeOnly && remakeOnly)) return ElMessage.warning("该文件夹不为空，请重新选择空文件夹；已有项目请使用“新建项目”入口或点击项目列表打开。");
+    if (request && !empty && !(request.allowRemakeOnly && remakeOnly)) return ElMessage.warning("该文件夹不为空，请重新选择空文件夹；已有项目请使用“新建项目”入口或点击项目列表打开。");
     // 拉片目录里已有参考视频等产物，只在缺少画布时补建，避免覆盖已有画布。
     const hasCanvas = entries.some(entry => entry.type === "file" && /^画布\d+\.json$/.test(entry.name));
     if (empty || !hasCanvas) await useWorkspaceFiles(directory).writeJson("画布1.json", { toonflowCanvas: true, nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } }, empty);

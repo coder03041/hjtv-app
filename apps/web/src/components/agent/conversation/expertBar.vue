@@ -56,7 +56,7 @@ const props = withDefaults(defineProps<{ experts: PublicSkillExpert[]; disabled?
 const activeExpertId = defineModel<string>({ required: true });
 const creationMode = defineModel<CreationMode>("creationMode", { required: true });
 const creationModeOptions = [
-  { value: "auto", label: "一键成片", tooltip: "按专家推荐规格全自动完成脚本、资产、分镜与成片，自动质量自检、无需逐步确认", icon: IconBolt },
+  { value: "auto", label: "一键成片", tooltip: "按专家推荐规格全自动完成脚本、资产、分镜与成片生成，自动配音降级、合成并输出成片 mp4，无需逐步确认", icon: IconBolt },
   { value: "manual", label: "分步精修", tooltip: "逐阶段确认剧本、画风、资产与算力方案，精细掌控每个镜头走向", icon: IconAdjustments },
 ] as const;
 const open = ref(false);

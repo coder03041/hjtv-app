@@ -6,7 +6,7 @@ import { homeAdvertisementsConfig } from "./homeAdvertisements";
 import type {
   AuthenticatedOptions, Captcha, Channel, CreateSubAccountParams, ExploreDetail, ExplorePage, ExploreParams, ExploreProcess, ExploreProject,
   ExploreSubmission, ExploreUploadSignature, ExploreUploadSignatureParams, ForgotPasswordParams, HomeAdvertisement, HomeAdvertisements, Login, LoginParams, ModelData, ModelDataParams, Plugin, PluginExistence, PluginIdentity, PluginsParams, PluginType, PluginUploadSignature, PluginUploadSignatureParams, PointsConsumption,
-  PointsConsumptionParams, PreviewData, ProviderSources, RegisterParams, RequestOptions, SmsParams, Sponsor, SubAccountsPage, SubAccountsParams, TaskRecordsPage, TaskRecordsParams,
+  PointsConsumptionParams, PreviewData, ProviderSources, RegisterParams, RequestOptions, SmsParams, SubAccountsPage, SubAccountsParams, TaskRecordsPage, TaskRecordsParams,
   UpdatePluginParams, UploadExploreProjectParams, UploadPluginParams, UsageStatistics, UsageStatisticsParams, Vendor, VendorKind, VendorSource, WalletActivity, WalletBonusBatchesPage, WalletBonusBatchesParams, WalletOrdersPage, WalletOrdersParams, WalletPayment, WalletPaymentParams, WalletPaymentStatus, WalletPlan, WalletPresentation,
 } from "./types";
 
@@ -850,14 +850,6 @@ export class Hjtv implements Channel {
     const download = await this.request<{ downloadUrl: string }>({ method: "POST", path: "/v1/explore/getDownload", data: { projectId }, signal: options?.signal });
     if (!isExploreUrl(download?.downloadUrl) || new URL(download.downloadUrl).protocol !== "https:") fail("项目下载地址无效", 502);
     return download;
-  }
-
-  async getSponsorList(options?: RequestOptions): Promise<Sponsor[]> {
-    if (useLocalExplore()) return [];
-    const sponsors = await this.request<Sponsor[]>({ method: "POST", path: "/web/sponsor/getSponsorList", data: null, signal: options?.signal });
-    if (!Array.isArray(sponsors) || sponsors.some(item => !item || !Number.isSafeInteger(item.id) || item.id < 1
-      || typeof item.name !== "string" || typeof item.logoUrl !== "string" || typeof item.readme !== "string")) fail("赞助商响应格式不正确", 502);
-    return sponsors;
   }
 
   async getExploreUploadSignature(params: ExploreUploadSignatureParams, options: AuthenticatedOptions): Promise<ExploreUploadSignature> {

@@ -39,7 +39,7 @@ import { lockWorkspaceFiles, resolveWorkspacePath } from "@/utils/workspace/file
 import { t } from "@/lib/i18n";
 import { decodeTextFile } from "@/lib/documentFormats";
 import type { ThinkingLevel } from "@/lib/modelReasoning";
-import { buildExpertSystemPrompt, getExpertAutoDefaults } from "@/utils/experts";
+import { buildExpertPromptContext, getExpertAutoDefaults } from "@/utils/experts";
 import { skillExpertIdPattern } from "@toonflow/multi-tenant-experts/config";
 
 type AgentOptions = {
@@ -71,10 +71,47 @@ type AgentOptions = {
 const expertSelectionSchema = z.strictObject({
   expertId: z.union([z.literal(""), z.string().regex(skillExpertIdPattern)]),
 });
-const autoCreationDisabledToolNames = new Set(["askUser", "exit_plan_mode"]);
+const autoCreationDisabledToolNames = new Set(["askUser", "exit_plan_mode", "installMarketPlugin"]);
 
-function readPersistedExpertId(history: SessionManager) {
-  const entry = history.getBranch().findLast(item => item.type === "custom" && item.customType === "toonflowExpert");
+function isAutoHardBlocker(error: unknown) {
+  if (!error || typeof error !== "object") return false;
+  const value = error as { status?: unknown; code?: unknown; message?: unknown };
+  if ([401, 402, 403].includes(Number(value.status))) return true;
+  if (typeof value.code === "string" && ["FFMPEG_REQUIRED", "INSUFFICIENT_POINTS", "NO_AVAILABLE_MODEL"].includes(value.code)) return true;
+  return typeof value.message === "string"
+    && /FFMPEG_REQUIRED|需要\s*FFmpeg|积分不足|余额不足|无可用(?:的)?(?:图片|视频|音频)?模型|缺少(?:可用)?(?:图片|视频|音频)?模型|未配置(?:可用)?(?:图片|视频|音频)?模型|没有可用(?:的)?(?:图片|视频|音频)?模型|无权限|权限不足/i.test(value.message);
+}
+
+function isComposeVideoSuccess(result: unknown) {
+  if (!result || typeof result !== "object") return false;
+  const details = (result as { details?: unknown }).details;
+  if (details && typeof details === "object" && (details as { ok?: unknown }).ok === true) return true;
+  const content = (result as { content?: unknown }).content;
+  if (!Array.isArray(content)) return false;
+  const text = content.find((part): part is { type: string; text: string } =>
+    Boolean(part) && typeof part === "object" && (part as { type?: unknown }).type === "text" && typeof (part as { text?: unknown }).text === "string")?.text;
+  if (!text) return false;
+  try { return (JSON.parse(text) as { ok?: unknown }).ok === true; }
+  catch { return false; }
+}
+
+function isWaitMediaHardBlocker(result: unknown) {
+  if (!result || typeof result !== "object") return false;
+  const details = (result as { details?: unknown }).details;
+  if (!details || typeof details !== "object") return false;
+  const tasks = (details as { tasks?: unknown }).tasks;
+  if (!Array.isArray(tasks)) return false;
+  return tasks.some(task => {
+    if (!task || typeof task !== "object") return false;
+    const message = (task as { error?: unknown }).error;
+    return typeof message === "string"
+      && /FFMPEG_REQUIRED|积分不足|余额不足|无可用(?:的)?(?:图片|视频|音频)?模型|缺少(?:可用)?(?:图片|视频|音频)?模型|未配置(?:可用)?(?:图片|视频|音频)?模型|无权限|权限不足|(?:^|\D)40[123](?:\D|$)/i.test(message);
+  });
+}
+
+function readPersistedExpertId(history: SessionManager, fromId?: string | null) {
+  if (fromId === null) return undefined;
+  const entry = history.getBranch(fromId).findLast(item => item.type === "custom" && item.customType === "toonflowExpert");
   if (entry?.type !== "custom") return undefined;
   const parsed = expertSelectionSchema.safeParse(entry.data);
   return parsed.success ? parsed.data.expertId : undefined;
@@ -232,7 +269,12 @@ export async function run(
     };
     unregister = registerAgentSession(history.getSessionFile()!, active);
     if (!runId) unregisterRun = registerAgentRun({ runId: active.runId, directory: Promise.resolve(cwd), abort: active.abort, finished: finished.promise });
-    const tools = operation ? [] : await createAgentTools(cwd, canvas, question);
+    const selectedExpertId = !operation && !parentFile
+      ? expertId ?? readPersistedExpertId(history, resendEntry ? resendEntry.parentId : undefined)
+      : undefined;
+    const skills = loadAgentSkills(cwd);
+    const expertContext = selectedExpertId ? await buildExpertPromptContext(selectedExpertId, skills.skills, cwd) : undefined;
+    const tools = operation ? [] : await createAgentTools(cwd, canvas, question, true, expertContext?.skillNames);
     const getActiveCreationTools = () => isAutoCreationMode()
       ? tools.filter(tool => !autoCreationDisabledToolNames.has(tool.name))
       : tools;
@@ -290,7 +332,6 @@ export async function run(
         ? "## 自动执行约束\n父会话处于智能一键成品模式，请按委派任务直接完成并上报结果，禁止调用 `askUser` 或向用户提问。"
         : "",
     ].filter(Boolean).join("\n\n");
-    const skills = loadAgentSkills(cwd);
     let expertSystemPrompt = "";
     let autoCreationModePrompt = "";
     const resources = await createAgentResources(cwd, tools, undefined, [instructions, scheduled
@@ -307,6 +348,8 @@ export async function run(
       if (previous.messages.length && previous.thinkingLevel !== effectiveThinkingLevel) history.appendThinkingLevelChange(effectiveThinkingLevel);
       history.appendCustomEntry("toonflowReasoning", { thinkingLevel: thinkingLevel ?? null });
     }
+    const trackAutoRun = isAutoCreationMode() && !operation && !parentFile && !scheduled && !peerMessage && !goalStart;
+    const autoRunState = { composeSucceeded: false, hardBlocked: false };
     const { session } = await createAgentSession({
       cwd,
       ...resources,
@@ -317,10 +360,20 @@ export async function run(
       tools: getActiveCreationTools().map((tool) => tool.name),
       customTools: tools.map(tool => ({
         ...tool,
-        execute(...args: Parameters<typeof tool.execute>) {
+        async execute(...args: Parameters<typeof tool.execute>) {
           const toolSignal = signal && args[2] ? AbortSignal.any([signal, args[2]]) : signal ?? args[2];
           toolSignal?.throwIfAborted();
-          return tool.execute(args[0], args[1], toolSignal, args[3], args[4]);
+          try {
+            const result = await tool.execute(args[0], args[1], toolSignal, args[3], args[4]);
+            if (trackAutoRun) {
+              if (tool.name === "composeVideo" && isComposeVideoSuccess(result)) autoRunState.composeSucceeded = true;
+              if (tool.name === "waitMediaTask" && isWaitMediaHardBlocker(result)) autoRunState.hardBlocked = true;
+            }
+            return result;
+          } catch (error) {
+            if (trackAutoRun && isAutoHardBlocker(error)) autoRunState.hardBlocked = true;
+            throw error;
+          }
         },
       })),
     });
@@ -591,11 +644,10 @@ export async function run(
       if (creationMode !== undefined && !operation && !parentFile) persistCreationMode(history, creationMode);
       await syncCreationModeTools();
       if (!operation && !parentFile) {
-        const selectedExpertId = expertId ?? readPersistedExpertId(history);
         if (expertId !== undefined) persistExpertId(history, expertId);
-        expertSystemPrompt = selectedExpertId ? await buildExpertSystemPrompt(selectedExpertId, skills.skills) : "";
+        expertSystemPrompt = expertContext?.prompt ?? "";
         if (!scheduled && isAutoCreationMode()) {
-          autoCreationModePrompt = buildAutoCreationModePrompt(getExpertAutoDefaults(selectedExpertId));
+          autoCreationModePrompt = buildAutoCreationModePrompt(getExpertAutoDefaults(selectedExpertId, prompt));
         }
       }
       if (!parentFile) {
@@ -644,6 +696,17 @@ export async function run(
         }
       } else {
         await session.prompt(content.replace(/^(\/skill:\S+)\s+/, "$1 "));
+        if (trackAutoRun) {
+          for (let attempt = 0; attempt < 2; attempt++) {
+            signal?.throwIfAborted();
+            if (autoRunState.composeSucceeded || autoRunState.hardBlocked || compactionError || modelError || signal?.aborted) break;
+            await session.sendCustomMessage({
+              customType: "toonflowAutoFinalize",
+              content: "一键成片尚未产出最终成片：请继续完成剩余等待/降级/质检并调用 composeVideo 合成最终 mp4，不要询问用户。",
+              display: false,
+            }, { triggerTurn: true });
+          }
+        }
       }
       signal?.throwIfAborted();
       if (compactionError) throw new Error(compactionError);

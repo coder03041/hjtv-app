@@ -83,6 +83,16 @@ export async function listAdminSkills(builtinNames: ReadonlySet<string>) {
   return { items };
 }
 
+export async function removeAdminSkill(name: string) {
+  const release = lockWorkspaceFiles([skillFile.directory()]);
+  try {
+    await skillFile.uninstall(name);
+  } finally {
+    release();
+  }
+  return { name };
+}
+
 export async function createAdminSkill(input: {
   name: string;
   displayName?: string;

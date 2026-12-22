@@ -20,13 +20,13 @@ export function buildInpaintRequest<T extends Pick<NodeImageRequest, "prompt" | 
   };
 }
 
-export function useImageInpaint(generate?: (input: NodeImageRequest, signal: AbortSignal, recoveryData: { input: NodeImageRequest; inpaint: ImageInpaint }) => Promise<NodeImageResult[]>) {
+export function useImageInpaint(generate?: (input: NodeImageRequest, signal: AbortSignal, recoveryData: { input: NodeImageRequest; inpaint: ImageInpaint }, autoCreation?: boolean) => Promise<NodeImageResult[]>) {
   const { id, node } = useNode();
   const { findNode } = useVueFlow();
   const files = useNodeFiles();
   const ai = useNodeAi();
 
-  return async function generateInpaint(input: NodeImageRequest, inpaint: ImageInpaint, signal: AbortSignal, recovered?: NodeImageResult[]): Promise<NodeImageResult[]> {
+  return async function generateInpaint(input: NodeImageRequest, inpaint: ImageInpaint, signal: AbortSignal, recovered?: NodeImageResult[], autoCreation = false): Promise<NodeImageResult[]> {
     signal.throwIfAborted();
     if (!inpaint || ![inpaint.original, inpaint.guide, inpaint.mask].every(path => typeof path === "string" && path.trim())
       || !Array.isArray(inpaint.images) || inpaint.images.some(image => !image || typeof image.path !== "string" || !image.path.trim() || typeof image.mimeType !== "string" || !image.mimeType.startsWith("image/"))) {
@@ -83,7 +83,7 @@ export function useImageInpaint(generate?: (input: NodeImageRequest, signal: Abo
         directory,
         outputDirectory: generate ? `assets/${id}/generation` : `assets/${temporaryId}`,
       }, inpaint);
-      const [result] = recovered ?? await (generate ? generate(request, signal, { input, inpaint }) : ai.generateImage(request, signal));
+      const [result] = recovered ?? await (generate ? generate(request, signal, { input, inpaint }, autoCreation) : ai.generateImage(request, signal));
       signal.throwIfAborted();
       if (!result) throw new Error("供应商未返回图片");
       const generated = await readImage(result.path, result.mimeType);

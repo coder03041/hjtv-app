@@ -500,6 +500,7 @@ async function sendQueuedMessage(streamingBehavior: "steer" | "followUp") {
   if (draft.attachments.length || draft.mentionedIds.length) return ElMessage.warning("生成中的排队和引导仅支持文字，附件和提及请在本轮结束后发送");
   if (!directory || !sessionFile || !expectedRunId) return ElMessage.warning("对话正在准备，请稍后发送");
   if (!model) return ElMessage.warning("请先选择模型");
+  const requestCreationMode = props.initialSession?.parentFile ? undefined : activeCreationMode.value;
   const requestController = new AbortController();
   const requestRunId = crypto.randomUUID();
   queueController = requestController;
@@ -515,7 +516,7 @@ async function sendQueuedMessage(streamingBehavior: "steer" | "followUp") {
       headers: { "Accept-Language": locale.value, "Content-Type": "application/json", "x-toonflow-workspace": "1" },
       body: JSON.stringify({ prompt, directory, sessionFile, runId: requestRunId, expectedRunId,
         providerId: currentModel.providerId, modelId: currentModel.modelId, thinkingLevel: reasoningEffort.value || undefined, streamingBehavior,
-        creationMode: props.initialSession?.parentFile ? undefined : activeCreationMode.value }),
+        creationMode: requestCreationMode }),
       signal: requestController.signal,
     });
     // 队列快照由原回复流发送；这个短请求只确认接收，不能结束或覆盖正在生成的回复。
@@ -721,12 +722,12 @@ async function uploadAttachments(attachments: AgentAttachment[], directory: stri
   }
 }
 
-async function sendCanvasResult(event: Extract<AgentEvent, { type: "canvasCall" }>, canvasContext: CanvasContext | undefined, signal: AbortSignal) {
+async function sendCanvasResult(event: Extract<AgentEvent, { type: "canvasCall" }>, canvasContext: CanvasContext | undefined, signal: AbortSignal, autoCreation = false) {
   let body: string;
   try {
     signal.throwIfAborted();
     if (!canvasContext) throw Object.assign(new Error("当前页面没有激活的画布"), { code: "CANVAS_UNAVAILABLE" });
-    const result = await canvasContext.call(event, signal);
+    const result = await canvasContext.call(event, signal, autoCreation && event.name === "nodeTools" ? { autoCreation: true } : undefined);
     body = JSON.stringify({ directory, callId: event.callId, result: result ?? null });
   } catch (error) {
     body = JSON.stringify({
@@ -883,6 +884,9 @@ async function sendMessage(source?: AgentMessage, command?: { prompt: string; go
             if (type === "ext") window.dispatchEvent(new CustomEvent("toonflow:ext-updated", { detail: { name } }));
           }
         }
+        if (toolEvent.tool.name === "composeVideo" && toolEvent.tool.status === "success" && directory) {
+          window.dispatchEvent(new CustomEvent("toonflow:workspace-files-changed", { detail: { directory } }));
+        }
       }
       if (toolEvent.type === "canvasCall") {
         if (handledCanvasCalls.has(toolEvent.callId)) throw new Error("收到重复的画布调用");
@@ -892,7 +896,7 @@ async function sendMessage(source?: AgentMessage, command?: { prompt: string; go
         if (canvasRunIds.some(id => stoppedRunIds.has(id))) callController.abort();
         const callSignal = AbortSignal.any([requestController.signal, callController.signal,
           ...(toolEvent.name === "transcribeAudio" ? [] : [AbortSignal.timeout(toolEvent.name === "developPlugin" ? 360000 : 120000)])]);
-        const promise = sendCanvasResult(toolEvent, canvasContext, callSignal)
+        const promise = sendCanvasResult(toolEvent, canvasContext, callSignal, requestCreationMode === "auto")
           .catch(error => {
             if (requestController.signal.aborted) return;
             canvasError = error instanceof Error ? error : new Error("画布操作结果回传失败");

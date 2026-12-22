@@ -154,32 +154,35 @@ export function useNodeGeneration(outputs: Readonly<Ref<NodeOutputs>>, cancel: (
     })));
   }
 
-  async function generate<T extends MediaType>(mediaType: T, input: GenerationRequest, signal: AbortSignal, recoveryData?: unknown) {
-    const [results] = await generateBatch(mediaType, [{ input, recoveryData }], signal);
+  async function generate<T extends MediaType>(mediaType: T, input: GenerationRequest, signal: AbortSignal, recoveryData?: unknown, autoCreation = false) {
+    const [results] = await generateBatch(mediaType, [{ input, recoveryData }], signal, autoCreation);
     return results!;
   }
 
   /** 合计报价只确认一次，再并行提交；全部成功才返回各任务结果。 */
-  async function generateBatch<T extends MediaType>(mediaType: T, items: readonly { input: GenerationRequest; recoveryData?: unknown }[], signal: AbortSignal) {
+  async function generateBatch<T extends MediaType>(mediaType: T, items: readonly { input: GenerationRequest; recoveryData?: unknown }[], signal: AbortSignal, autoCreation = false) {
     if (!options) throw new Error("节点未提供媒体生成能力");
     if (!items.length) throw new Error("没有可提交的生成任务");
     if (needsRecovery()) throw new Error("当前节点仍有未确认的生成任务，已结束该任务，请重新生成");
     const context = execution ? execution.context : getPersistence?.();
     if (!context || items.some(item => item.input.directory !== context.directory)) throw new Error("画布尚未就绪，无法保存生成任务");
-    if (!confirmMediaCost) throw new Error("费用提醒尚未就绪，请重新加载页面后再生成");
+    if (!autoCreation && !confirmMediaCost) throw new Error("费用提醒尚未就绪，请重新加载页面后再生成");
     const waitingSignal = AbortSignal.any([lifetime.signal, signal]);
     waitingSignal.throwIfAborted();
     // 报价和提交共用同一份参数快照，包含重绘参考图、时长和供应商自定义参数。
     const requests = items.map(item => ({ ...JSON.parse(JSON.stringify(item.input)), mediaType }) as NodeMediaPriceRequest);
     const recoveries = items.map(item => item.recoveryData === undefined ? undefined : JSON.parse(JSON.stringify(item.recoveryData)));
-    const first = requests[0]!;
-    const getQuote = (request: NodeMediaPriceRequest, quoteSignal: AbortSignal) => options.quote ? options.quote.getQuote(request, quoteSignal)
-      : findNodeModel(options.models?.value ?? [], request)?.supportsPrice ? options.ai.getMediaPrice(request, quoteSignal) : Promise.resolve(null);
-    const confirmed = await confirmMediaCost(
-      { providerId: first.providerId, providerLabel: findNodeModel(options.models?.value ?? [], first)?.providerLabel || first.providerId, mediaType },
-      async quoteSignal => sumMediaPrices(await Promise.all(requests.map(request => getQuote(request, quoteSignal)))),
-      waitingSignal,
-    );
+    let confirmed = true;
+    if (!autoCreation) {
+      const first = requests[0]!;
+      const getQuote = (request: NodeMediaPriceRequest, quoteSignal: AbortSignal) => options.quote ? options.quote.getQuote(request, quoteSignal)
+        : findNodeModel(options.models?.value ?? [], request)?.supportsPrice ? options.ai.getMediaPrice(request, quoteSignal) : Promise.resolve(null);
+      confirmed = await confirmMediaCost!(
+        { providerId: first.providerId, providerLabel: findNodeModel(options.models?.value ?? [], first)?.providerLabel || first.providerId, mediaType },
+        async quoteSignal => sumMediaPrices(await Promise.all(requests.map(request => getQuote(request, quoteSignal)))),
+        waitingSignal,
+      );
+    }
     const current = getPersistence?.();
     if (!confirmed || waitingSignal.aborted || findNode(id) !== node || current?.directory !== context.directory || current.canvasPath !== context.canvasPath) throw costCancelled;
     if (needsRecovery()) throw new Error("节点正在生成，请等待完成");

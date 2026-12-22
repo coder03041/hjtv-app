@@ -61,11 +61,15 @@ export interface NodeToolCall {
   args: Record<string, unknown>;
 }
 
+export interface ToolCallOptions {
+  autoCreation?: boolean;
+}
+
 export interface NodeToolsContext {
   readonly tools: NodeToolInfo[];
   readonly version: number;
   list(nodeIds: string[], names?: string[]): IterableIterator<NodeToolInfo>;
-  call(request: NodeToolCall, signal?: AbortSignal): Promise<unknown>;
+  call(request: NodeToolCall, signal?: AbortSignal, options?: ToolCallOptions): Promise<unknown>;
 }
 
 export interface CanvasToolCall {
@@ -80,7 +84,7 @@ export interface CanvasInfo {
 
 export interface CanvasContext extends CanvasInfo {
   getNodeLabel?(nodeId: string): string | undefined;
-  call(request: CanvasToolCall, signal?: AbortSignal): Promise<unknown>;
+  call(request: CanvasToolCall, signal?: AbortSignal, options?: ToolCallOptions): Promise<unknown>;
 }
 
 export interface MediaModel {
