@@ -13,6 +13,7 @@ import type { HostModule } from "@toonflow/multi-tenant-scaffold/host/control";
 import { isEnabled } from "@toonflow/multi-tenant-scaffold/host/mode";
 import { getCapability, notifyEvent } from "@toonflow/multi-tenant-scaffold/host/registry";
 import { listPaymentDrivers, loadPaymentDriverFile, paymentDriversDirectory } from "./paymentDrivers";
+import { withRedemptionRateLimit } from "./redemptionRateLimit";
 
 // 账务模块的 HTTP 适配：后台的账号余额、任务记录、充值、支付方式与兑换码，成员本人的余额、充值下单、查单与兑换，以及支付通知。业务规则在 billing 子包。
 const dataDirectory = dirname(conf.path);
@@ -196,7 +197,7 @@ export async function handlePaymentNotice(driver: string, notice: PaymentNotice)
 export async function redeemOwnCode(req: Request, code: string) {
   const user = requireMember(req);
   if (user.role !== "user") throw Object.assign(new Error("当前账号尚未开放此功能"), { status: 403 });
-  return accessControl(() => billing.redeem(user.id, code));
+  return withRedemptionRateLimit(user.id, () => accessControl(() => billing.redeem(user.id, code)));
 }
 
 export async function readOwnBalance(req: Request) {
