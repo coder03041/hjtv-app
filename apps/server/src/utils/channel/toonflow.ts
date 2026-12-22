@@ -6,6 +6,7 @@ import type {
   PointsConsumptionParams, PreviewData, ProviderSources, RegisterParams, RequestOptions, SmsParams, Sponsor, SubAccountsPage, SubAccountsParams, TaskRecordsPage, TaskRecordsParams,
   UpdatePluginParams, UploadExploreProjectParams, UploadPluginParams, UsageStatistics, UsageStatisticsParams, Vendor, VendorKind, VendorSource, WalletActivity, WalletBonusBatchesPage, WalletBonusBatchesParams, WalletOrdersPage, WalletOrdersParams, WalletPayment, WalletPaymentParams, WalletPaymentStatus, WalletPlan, WalletPresentation,
 } from "./types";
+import { resolveChannelBaseUrl } from "./baseUrl";
 
 const pluginTypes: PluginType[] = ["node", "tool", "skill", "agent", "ext"];
 const vendorKind = z.enum(["language", "media"]);
@@ -202,7 +203,7 @@ export class Toonflow implements Channel {
     let response: Response | undefined;
     let body: { code?: unknown; data?: unknown; message?: unknown } | null;
     try {
-      response = await fetch("https://api.toonflow.net" + params.path, {
+      response = await fetch(resolveChannelBaseUrl() + params.path, {
         method: params.method,
         signal,
         redirect: "error",

@@ -2,7 +2,11 @@ import type { Request } from "express";
 import { Toonflow } from "./toonflow";
 import type { Channel } from "./types";
 
-const channels = new Map<string, Channel>([["toonflow", new Toonflow()]]);
+const defaultChannel = new Toonflow();
+const channels = new Map<string, Channel>([
+  ["toonflow", defaultChannel],
+  ["hjtv", defaultChannel],
+]);
 
 export function getChannel(): Channel {
   const source = channels.get(process.env.TOONFLOW_CHANNEL?.trim() || "toonflow");
