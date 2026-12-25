@@ -316,7 +316,7 @@ async function pollSeedanceVideoTask(
         throw new Error(\`查询视频任务失败：\${ctx.tool.errorMessage(error) || "网络异常"}\`);
       }
       await waitWithSignal(interval, ctx.signal);
-      interval = Math.min(Math.round(interval * 1.5), 15000);
+      interval = Math.min(Math.round(interval * 1.5), 8000);
       continue;
     }
 
@@ -327,7 +327,7 @@ async function pollSeedanceVideoTask(
     if (!response.ok) {
       if ((response.status === 429 || response.status >= 500) && ++transientErrors < 5) {
         await waitWithSignal(interval, ctx.signal);
-        interval = Math.min(Math.round(interval * 1.5), 15000);
+        interval = Math.min(Math.round(interval * 1.5), 8000);
         continue;
       }
       const errObj = payload?.error as Record<string, unknown> | undefined;
@@ -394,7 +394,7 @@ async function pollSeedanceVideoTask(
     }
 
     await waitWithSignal(interval, ctx.signal);
-    interval = Math.min(Math.round(interval * 1.5), 15000);
+    interval = Math.min(Math.round(interval * 1.5), 8000);
   }
 
   throw new Error("等待视频生成超时（超过 15 分钟），请到供应商控制台核对任务状态");

@@ -2,7 +2,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import { createReadStream, lstat, readFile, realpath, writeAtomic, withFileAccess } from "@toonflow/file";
 import { loadSkillsFromDir, parseFrontmatter } from "@earendil-works/pi-coding-agent";
-import { getDefaultSkillExperts, normalizeSkillExperts, skillExpertsListSchema, skillExpertsRevisionSchema, toPublicSkillExperts } from "@toonflow/multi-tenant-experts";
+import { getDefaultSkillExperts, normalizeSkillExperts, skillAutoDefaults, skillExpertsListSchema, skillExpertsRevisionSchema, toPublicSkillExperts } from "@toonflow/multi-tenant-experts";
 import type { PublicSkillExpert, SkillExpert, SkillExpertSkillOption, SkillExpertsSnapshot } from "@toonflow/multi-tenant-experts";
 import { readDataSourceStatus } from "@toonflow/multi-tenant-db";
 import conf from "@/utils/conf";
@@ -11,38 +11,26 @@ import { readSkillExpertsInternal, saveSkillExpertsStandalone } from "@/utils/mu
 import { isEnabled as isSkillEnabled } from "@/utils/skills/files";
 import { isWithin } from "@/utils/workspace/files";
 import { genericAutoCreationDefaults } from "@/agent/runtime/prompt";
+import { generateExpertFields } from "./aiFill";
+import type { ExpertAiFillInput, ExpertAiFillResult } from "./aiFill";
+
+export { expertAiFillSchema } from "./aiFill";
+export type { ExpertAiFillResult } from "./aiFill";
 
 const standaloneExpertsSchema = z.strictObject({
   items: skillExpertsListSchema,
   revision: skillExpertsRevisionSchema,
 });
 const expertsPath = () => resolve(dirname(conf.path), "skillExperts.json");
-const expertAutoDefaults: Record<string, string> = {
-  ecommerceLive: "9:16 竖屏、30 秒、实拍商业高质感、黄金前 3 秒反转钩子 + 商品微距特写 + 痛点前后对比 + 清晰口播转化字幕",
-  vlogOral: "9:16 竖屏、45 秒、自然生活胶片质感、3–5 秒 A/B-roll 切镜节奏 + 高亮动态字幕 + 人声主轨 BGM 避让",
-  tvcCommercial: "16:9 横屏、30 秒、电影级影调光比、高概念视觉符号 + 产品 Hero Shot + 品牌 Slogan 落版",
-  aiComicDrama: "9:16 竖屏、60 秒单集、精品国漫/二次元光影、主角三视图锁定 + 悬念开篇 + 强反转卡点",
-  aiPetDrama: "9:16 竖屏、30 秒、写实毛发质感微距、宠物品种毛色与拟人穿搭固定锚点 + 反差萌剧情与趣配音",
-  healingPictureBook: "9:16 竖屏、45 秒、温暖水彩手绘肌理、固定软萌 IP 形象 + 慢节奏情绪留白 + 治愈金句字幕",
-  knowledgeExplainer: "9:16 竖屏、45 秒、电影级视觉奇观、3 秒反常识钩子 + 宏观/微观剖面可视化 + 信息图卡",
-  seedanceDirector: "16:9 横屏、30 秒、21:9 电影感构图、5 段式逐秒运镜与多模态参考锚点提示词",
-  viralRemake: "9:16 竖屏、15–30 秒、参考视频逐镜节奏复刻、角色/产品锚点锁定 + 首中尾关键帧反推 + 防穿帮动作适配 + 中英双语生成提示词",
-};
 
-const skillAutoDefaults: Record<string, string> = {
-  ...expertAutoDefaults,
-  workflow: "9:16 竖屏、30 秒、实拍商业高质感、黄金前 3 秒钩子 + 完整剧本/分镜与核心资产参考图 + 清晰卖点递进 + 配音字幕合成",
-  v118workflow: "9:16 竖屏短剧、单集 60–90 秒、剧本总画布/资产画布/分集制作画布、统一角色场景锚点 + 逐镜台本与成片字幕",
-  canvas: "9:16 竖屏、30 秒、按画布节点完成分镜与媒体资产，统一画幅适配并合成最终成片 mp4",
-};
-
-export function getExpertAutoDefaults(expertId?: string, prompt?: string) {
-  const skillName = prompt?.match(/^\s*\/skill:([A-Za-z0-9_-]+)(?=\s|$)/)?.[1];
-  if (skillName && Object.hasOwn(skillAutoDefaults, skillName)) return skillAutoDefaults[skillName]!;
-  if (expertId) {
-    if (Object.hasOwn(expertAutoDefaults, expertId)) return expertAutoDefaults[expertId]!;
-    if (Object.hasOwn(skillAutoDefaults, expertId)) return skillAutoDefaults[expertId]!;
-  }
+export function getExpertAutoDefaults(expertId?: string, prompt?: string, expertDefaults?: string, skillNames?: readonly string[]) {
+  const custom = expertDefaults?.trim();
+  if (custom) return custom;
+  const requestedSkill = prompt?.match(/^\s*\/skill:([A-Za-z0-9_-]+)(?=\s|$)/)?.[1];
+  if (requestedSkill && Object.hasOwn(skillAutoDefaults, requestedSkill)) return skillAutoDefaults[requestedSkill]!;
+  const boundSkill = skillNames?.find(name => Object.hasOwn(skillAutoDefaults, name));
+  if (boundSkill) return skillAutoDefaults[boundSkill]!;
+  if (expertId && Object.hasOwn(skillAutoDefaults, expertId)) return skillAutoDefaults[expertId]!;
   return genericAutoCreationDefaults;
 }
 
@@ -173,7 +161,7 @@ const preloadSkillCharLimit = 12000;
 const preloadSkillByteLimit = preloadSkillCharLimit * 4;
 const preloadTotalCharLimit = 20000;
 type ExpertAvailableSkill = { name: string; filePath?: string };
-export type ExpertPromptContext = { prompt: string; skillNames: string[] };
+export type ExpertPromptContext = { prompt: string; skillNames: string[]; autoDefaults?: string };
 
 async function resolveVerifiedSkillDocument(filePath: string, cwd?: string) {
   const roots = [join(dirname(conf.path), "skills"), ...(cwd ? [join(cwd, "skill")] : [])].map(root => resolve(root));
@@ -261,9 +249,13 @@ export async function buildExpertPromptContext(expertId: string, availableSkills
       ? `以下绑定技能主文档未预加载（体积较大或暂不可读），执行前请先用 skillOperator(action="read") 读取：${pending.join("、")}`
       : "",
   ];
-  return { prompt: lines.filter(Boolean).join("\n\n"), skillNames };
+  return { prompt: lines.filter(Boolean).join("\n\n"), skillNames, autoDefaults: expert.autoDefaults };
 }
 
 export async function buildExpertSystemPrompt(expertId: string, availableSkills: readonly ExpertAvailableSkill[], cwd?: string) {
   return (await buildExpertPromptContext(expertId, availableSkills, cwd)).prompt;
+}
+
+export async function fillExpertFields(input: ExpertAiFillInput, signal?: AbortSignal): Promise<ExpertAiFillResult> {
+  return generateExpertFields(input, await listInstalledSkillOptions(), signal);
 }

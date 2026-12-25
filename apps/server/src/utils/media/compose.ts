@@ -345,6 +345,16 @@ function assTime(seconds: number) {
   return `${hours}:${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}.${String(centis).padStart(2, "0")}`;
 }
 
+// ACT: 字幕统一只保留文字、数字、组合符号和排版空白，去掉标点与特殊符号；各技能共用 composeVideo 时都走这一处。
+export function sanitizeSubtitleText(text: string) {
+  return text
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map(line => line.replace(/[^\p{L}\p{N}\p{M}\s]/gu, "").replace(/[ \t\u3000]+/g, " ").trim())
+    .filter(Boolean)
+    .join("\n");
+}
+
 function escapeAssText(text: string) {
   return text
     .replace(/\\/g, "\\\\")
@@ -376,7 +386,7 @@ function buildAss(subtitles: { start: number; end: number; text: string }[], wid
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
   ];
   for (const item of subtitles) {
-    lines.push(`Dialogue: 0,${assTime(item.start)},${assTime(item.end)},Default,,0,0,0,,${escapeAssText(item.text)}`);
+    lines.push(`Dialogue: 0,${assTime(item.start)},${assTime(item.end)},Default,,0,0,0,,${escapeAssText(sanitizeSubtitleText(item.text))}`);
   }
   return lines.join("\n");
 }
@@ -463,11 +473,13 @@ export async function composeVideo(cwd: string, input: ComposeVideoInput, signal
       });
     }
 
-    const subtitles = (data.subtitles ?? []).map((item, index) => {
+    const subtitles = (data.subtitles ?? []).flatMap((item, index) => {
       if (item.end <= item.start) invalid(`第 ${index + 1} 条字幕结束时间必须大于开始时间`, 400);
       if (item.start >= totalDuration) invalid(`第 ${index + 1} 条字幕开始时间超出成片时长`, 400);
       if (item.end > totalDuration + 0.05) invalid(`第 ${index + 1} 条字幕结束时间超出成片时长`, 400);
-      return { start: item.start, end: Math.min(item.end, totalDuration), text: item.text };
+      const text = sanitizeSubtitleText(item.text);
+      if (!text) invalid(`第 ${index + 1} 条字幕去除标点后为空`, 400);
+      return [{ start: item.start, end: Math.min(item.end, totalDuration), text }];
     });
 
     const aspectRatio = data.aspectRatio ?? "9:16";

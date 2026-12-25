@@ -228,6 +228,7 @@ async function startGeneration(autoCreation = false) {
   if (refList.value.some(item => item.value === undefined)) throw new Error("引用节点暂无内容，请先补充引用内容");
   if (!languageOptions.some(item => item.value === data.value.language) || !sampleRateOptions.includes(data.value.sampleRate) || !formatOptions.includes(data.value.format)) throw new Error("请重新选择有效的语种、采样率和输出格式");
   const controller = new AbortController();
+  const previousTaskIds = new Set(generationState.taskIds());
   generationController = controller;
   generation = generationState.run(async directory => {
     const [result] = await generationState.generate("audio", { ...input, directory }, controller.signal, undefined, autoCreation);
@@ -237,7 +238,8 @@ async function startGeneration(autoCreation = false) {
   }).catch(error => showNodeError(error, "音频生成失败")).finally(() => {
     generationController = undefined;
   });
-  return { status: "generating" };
+  const taskIds = generationState.taskIds().filter(id => !previousTaskIds.has(id));
+  return { status: "generating", ...(taskIds.length ? { taskIds } : {}) };
 }
 
 async function setAudioFile(file: File, canCommit?: () => boolean): Promise<string | void> {
@@ -346,7 +348,7 @@ nodeTools.register({
 });
 nodeTools.register({
   name: "generateAudio",
-  description: "使用当前提示词、模型、语种、采样率、格式和可选参考图片或音频启动后台生成；图片与音频互斥且合计最多一个，文本不限；立即返回已开始，用 getGenerationStatus 查询结果、cancelGeneration 停止",
+  description: "使用当前提示词、模型、语种、采样率、格式和可选参考图片或音频启动后台生成；图片与音频互斥且合计最多一个，文本不限；立即返回已开始，自动模式会返回 taskIds，有 taskIds 时可直接传给 waitMediaTask，不再调用 getGenerationStatus；否则用 getGenerationStatus 查询结果，cancelGeneration 停止",
   parameters: z.strictObject({}),
   execute(_args, { signal, autoCreation }) {
     signal?.throwIfAborted();

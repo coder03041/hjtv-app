@@ -9,6 +9,9 @@ export type AgentMessagePart =
 
 export type AgentMessage = {
   id: string;
+  startedAt?: number;
+  finishedAt?: number;
+  workExpanded?: boolean;
   entryId?: string;
   queueId?: string;
   replyTo?: string;

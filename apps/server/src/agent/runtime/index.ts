@@ -82,17 +82,29 @@ function isAutoHardBlocker(error: unknown) {
     && /FFMPEG_REQUIRED|需要\s*FFmpeg|积分不足|余额不足|无可用(?:的)?(?:图片|视频|音频)?模型|缺少(?:可用)?(?:图片|视频|音频)?模型|未配置(?:可用)?(?:图片|视频|音频)?模型|没有可用(?:的)?(?:图片|视频|音频)?模型|无权限|权限不足/i.test(value.message);
 }
 
-function isComposeVideoSuccess(result: unknown) {
-  if (!result || typeof result !== "object") return false;
+function readComposeVideoResult(result: unknown): Record<string, unknown> | undefined {
+  if (!result || typeof result !== "object") return undefined;
   const details = (result as { details?: unknown }).details;
-  if (details && typeof details === "object" && (details as { ok?: unknown }).ok === true) return true;
+  if (details && typeof details === "object") return details as Record<string, unknown>;
   const content = (result as { content?: unknown }).content;
-  if (!Array.isArray(content)) return false;
+  if (!Array.isArray(content)) return undefined;
   const text = content.find((part): part is { type: string; text: string } =>
     Boolean(part) && typeof part === "object" && (part as { type?: unknown }).type === "text" && typeof (part as { text?: unknown }).text === "string")?.text;
-  if (!text) return false;
-  try { return (JSON.parse(text) as { ok?: unknown }).ok === true; }
-  catch { return false; }
+  if (!text) return undefined;
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === "object" ? parsed as Record<string, unknown> : undefined;
+  } catch { return undefined; }
+}
+
+function isComposeVideoSuccess(result: unknown) {
+  const parsed = readComposeVideoResult(result);
+  return parsed?.ok === true && parsed.hasAudio === true;
+}
+
+function isComposeVideoSilent(result: unknown) {
+  const parsed = readComposeVideoResult(result);
+  return parsed?.ok === true && parsed.hasAudio !== true;
 }
 
 function isWaitMediaHardBlocker(result: unknown) {
@@ -349,7 +361,7 @@ export async function run(
       history.appendCustomEntry("toonflowReasoning", { thinkingLevel: thinkingLevel ?? null });
     }
     const trackAutoRun = isAutoCreationMode() && !operation && !parentFile && !scheduled && !peerMessage && !goalStart;
-    const autoRunState = { composeSucceeded: false, hardBlocked: false };
+    const autoRunState = { composeSucceeded: false, silentCompose: false, hardBlocked: false };
     const { session } = await createAgentSession({
       cwd,
       ...resources,
@@ -366,7 +378,10 @@ export async function run(
           try {
             const result = await tool.execute(args[0], args[1], toolSignal, args[3], args[4]);
             if (trackAutoRun) {
-              if (tool.name === "composeVideo" && isComposeVideoSuccess(result)) autoRunState.composeSucceeded = true;
+              if (tool.name === "composeVideo") {
+                if (isComposeVideoSuccess(result)) autoRunState.composeSucceeded = true;
+                else if (isComposeVideoSilent(result)) autoRunState.silentCompose = true;
+              }
               if (tool.name === "waitMediaTask" && isWaitMediaHardBlocker(result)) autoRunState.hardBlocked = true;
             }
             return result;
@@ -501,7 +516,7 @@ export async function run(
       const original = getAgentUserMessage(history, entry.id);
       if (active.goalRound && original?.delivery?.mode === "followUp") active.goalRound.handlingFollowUp = true;
       const content = entry.type === "message" && entry.message.role === "user" ? entry.message.content : "";
-      send({ type: "userMessage", id: entry.id, queueId: original?.queueId, content: original?.content ?? (typeof content === "string" ? content : getToolResultText(content)), attachments: original?.attachments, mentions: original?.mentions, delivery: original?.delivery, automation: original?.automation });
+      send({ type: "userMessage", id: entry.id, startedAt: Date.parse(entry.timestamp), queueId: original?.queueId, content: original?.content ?? (typeof content === "string" ? content : getToolResultText(content)), attachments: original?.attachments, mentions: original?.mentions, delivery: original?.delivery, automation: original?.automation });
     }
     session.agent.subscribe(event => {
       if (event.type === "message_end" && event.message.role === "user") sendUserMessage();
@@ -510,7 +525,7 @@ export async function run(
         const entry = history.getBranch().findLast(item => item.type === "custom_message" && item.customType === "toonflowGoalRound");
         if (entry) {
           delivery.setTaskMessageId(entry.id);
-          send({ type: "goalRound", replyTo: entry.id });
+          send({ type: "goalRound", replyTo: entry.id, startedAt: Date.parse(entry.timestamp) });
         }
       }
     });
@@ -647,7 +662,7 @@ export async function run(
         if (expertId !== undefined) persistExpertId(history, expertId);
         expertSystemPrompt = expertContext?.prompt ?? "";
         if (!scheduled && isAutoCreationMode()) {
-          autoCreationModePrompt = buildAutoCreationModePrompt(getExpertAutoDefaults(selectedExpertId, prompt));
+          autoCreationModePrompt = buildAutoCreationModePrompt(getExpertAutoDefaults(selectedExpertId, prompt, expertContext?.autoDefaults, expertContext?.skillNames));
         }
       }
       if (!parentFile) {
@@ -702,7 +717,9 @@ export async function run(
             if (autoRunState.composeSucceeded || autoRunState.hardBlocked || compactionError || modelError || signal?.aborted) break;
             await session.sendCustomMessage({
               customType: "toonflowAutoFinalize",
-              content: "一键成片尚未产出最终成片：请继续完成剩余等待/降级/质检并调用 composeVideo 合成最终 mp4，不要询问用户。",
+              content: autoRunState.silentCompose
+                ? "一键成片的最终 mp4 没有音轨：请优先让视频模型开启 generateAudio:true 并在提示词中写明台词和声音后重新生成，或用 TTS 生成配音后把真实音频路径写入 composeVideo 的 audioTracks 重新合成，直到返回 hasAudio:true；不要把静音成片当作交付。"
+                : "一键成片尚未产出最终成片：请继续完成剩余等待/降级/质检并调用 composeVideo 合成最终 mp4，不要询问用户。",
               display: false,
             }, { triggerTurn: true });
           }

@@ -81,7 +81,7 @@ import { IconVector, IconCheck, IconChevronDown, IconChevronUp, IconChevronRight
 import { useWorkspaceStore } from "@/stores/workspace";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import { getCanvasAssetDirectories, isCanvasFile } from "@/pages/workspace/canvasFile";
-import { findRemainingCanvas } from "../canvasFiles";
+import { findCanvasWithContent, findRemainingCanvas, readCanvasSelection, saveCanvasSelection } from "../canvasFiles";
 import { providerBalances, refreshProviderBalance } from "@/lib/providerBilling";
 import { multiTenantEnabled, toonflowAccountToken } from "@/stores/settings";
 import toonflowBalance from "./toonflowBalance.vue";
@@ -89,6 +89,7 @@ import toonflowBalance from "./toonflowBalance.vue";
 const props = defineProps<{
   directory?: string;
   initialCanvasId?: string;
+  ready?: boolean;
   activateCanvas?: (id: string, signal?: AbortSignal) => Promise<void>;
   flushSave: (action?: () => Promise<void>) => Promise<void>;
   getSnapshot: () => FlowExportObject;
@@ -129,7 +130,7 @@ const newCanvasId = ref<string | null>(null);
 const nameInput = ref<InputInstance>();
 const canvasName = ref("");
 const renameError = ref("");
-const { setNodes, setEdges, setViewport } = useVueFlow();
+const { setNodes, setEdges, setViewport, fitView, getNodes } = useVueFlow();
 type CanvasEntry = { path: string; name: string; type: "file" | "directory"; children?: CanvasEntry[]; empty?: boolean; draft?: boolean };
 const folders = inject<ShallowRef<CanvasEntry[]>>("canvasFolders", shallowRef<CanvasEntry[]>([]));
 const loadedDirectories = inject<ShallowRef<string[]>>("canvasLoadedDirectories", shallowRef<string[]>([]));
@@ -302,13 +303,30 @@ watch(() => props.directory, async (directory, _previous, onCleanup) => {
     renameError.value = "";
     if (!directory) return;
     if (props.initialCanvasId) {
-      await applyCanvas(props.initialCanvasId, directory);
+      await applyCanvas(props.initialCanvasId, directory, controller.signal);
       return;
     }
     await loadDirectory("");
-    // ACT: 根目录无画布时逐层查找，找到即停止；其余目录仍按需加载。
-    for (let index = 0; !canvases.value.length && index < folders.value.length; index++) {
-      await loadDirectory(folders.value[index]!.path);
+    const storedCanvasId = readCanvasSelection(directory);
+    let canvasId = storedCanvasId && canvases.value.some(canvas => canvas.id === storedCanvasId) ? storedCanvasId : "";
+    if (!canvasId && storedCanvasId) {
+      // 上次打开的画布可能在子目录中，先按目录查找有效记录，找不到再回退到有内容的画布。
+      for (let index = 0; index < folders.value.length; index++) {
+        await loadDirectory(folders.value[index]!.path);
+        if (cancelled) return;
+        if (canvases.value.some(canvas => canvas.id === storedCanvasId)) { canvasId = storedCanvasId; break; }
+      }
+    }
+    if (!canvasId) {
+      const files = useWorkspaceFiles(directory);
+      const checked = new Set<string>();
+      // ACT: 无记录或记录失效时查找有内容的画布；每次加载目录后只检查新增画布，避免重复读取大文件。
+      canvasId = await findCanvasWithContent(files, canvases.value, controller.signal, checked) ?? "";
+      for (let index = 0; !canvasId && index < folders.value.length; index++) {
+        await loadDirectory(folders.value[index]!.path);
+        if (cancelled) return;
+        canvasId = await findCanvasWithContent(files, canvases.value, controller.signal, checked) ?? "";
+      }
     }
     if (cancelled) return;
     if (!canvases.value.length) {
@@ -316,6 +334,7 @@ watch(() => props.directory, async (directory, _previous, onCleanup) => {
         const canvas = await createCanvasFile(directory, "画布1", controller.signal);
         checkCanvasDirectory(directory, controller.signal);
         mergeCanvases([canvas]);
+        canvasId = canvas.id;
       } catch (err) {
         if (!axios.isAxiosError<{ data?: { code?: string } }>(err) || err.response?.status !== 409 || err.response.data.data?.code !== "EEXIST") throw err;
         // 同时打开工作区时，读取另一请求刚创建的默认画布，不覆盖同名文件。
@@ -326,11 +345,13 @@ watch(() => props.directory, async (directory, _previous, onCleanup) => {
           const canvas = await createCanvasFile(directory, undefined, controller.signal);
           checkCanvasDirectory(directory, controller.signal);
           mergeCanvases([canvas]);
+          canvasId = canvas.id;
         }
       }
     }
     if (cancelled) return;
-    if (canvases.value[0]) await applyCanvas(canvases.value[0].id, directory, controller.signal);
+    if (!canvasId) canvasId = canvases.value[0]?.id ?? "";
+    if (canvasId) await applyCanvas(canvasId, directory, controller.signal);
   } catch (err) {
     if (!cancelled) {
       loadError.value = errorMessage(err, "读取画布失败");
@@ -372,6 +393,48 @@ function checkCanvasDirectory(directory: string, signal?: AbortSignal) {
   if (props.directory !== directory) throw new Error("工作目录已切换，本次画布操作已停止");
 }
 
+function isDefaultViewport(viewport: { x: number; y: number; zoom: number }) {
+  return viewport.x === 0 && viewport.y === 0 && viewport.zoom === 1;
+}
+
+function wait(ms: number, signal?: AbortSignal) {
+  return new Promise<void>(resolve => {
+    if (signal?.aborted) { resolve(); return; }
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = window.setTimeout(done, ms);
+    signal?.addEventListener("abort", done, { once: true });
+  });
+}
+
+async function fitCanvasNodes(canvasId: string, directory: string, signal?: AbortSignal) {
+  const deadline = Date.now() + 2000;
+  // v-model 切换在父组件重新渲染后才同步到 activeCanvasId，这里以本实例当前绑定的画布为准。
+  const isCurrent = () => !signal?.aborted && props.directory === directory && boundCanvas.value?.id === canvasId;
+  let lastSignature = "";
+  let stable = 0;
+  while (Date.now() < deadline && isCurrent()) {
+    // 节点组件可能先渲染骨架再由插件替换，等待 ready 且尺寸连续稳定后再适配视图。
+    if (props.ready !== false) {
+      const nodes = getNodes.value.filter(node => !node.hidden);
+      if (nodes.length && nodes.every(node => node.dimensions.width > 0 && node.dimensions.height > 0)) {
+        const signature = nodes.map(node => `${node.id}:${Math.round(node.dimensions.width)}x${Math.round(node.dimensions.height)}`).join(",");
+        if (signature === lastSignature) stable++;
+        else { lastSignature = signature; stable = 0; }
+        if (stable >= 2) {
+          await fitView({ padding: 0.15, maxZoom: 1, duration: 0 });
+          return;
+        }
+      }
+    }
+    await wait(50, signal);
+  }
+  if (isCurrent()) await fitView({ padding: 0.15, maxZoom: 1, duration: 0 });
+}
+
 async function applyCanvas(canvasId: string, directory: string, signal?: AbortSignal) {
   checkCanvasDirectory(directory, signal);
   const nextCanvas = canvases.value.find(canvas => canvas.id === canvasId);
@@ -406,6 +469,10 @@ async function applyCanvas(canvasId: string, directory: string, signal?: AbortSi
   boundCanvas.value = nextCanvas;
   activeCanvasId.value = nextCanvas.id;
   signal?.throwIfAborted();
+  if (nextCanvas.flow.nodes.length && isDefaultViewport(nextCanvas.flow.viewport)) {
+    await fitCanvasNodes(nextCanvas.id, directory, signal);
+  }
+  signal?.throwIfAborted();
 }
 
 async function switchCanvas(canvasId: string, signal?: AbortSignal) {
@@ -416,6 +483,7 @@ async function switchCanvas(canvasId: string, signal?: AbortSignal) {
     if (props.activateCanvas) await props.activateCanvas(canvasId, signal);
     else await applyCanvas(canvasId, directory, signal);
     checkCanvasDirectory(directory, signal);
+    saveCanvasSelection(directory, canvasId);
   } finally {
     if (props.directory === directory) busy.value = false;
   }
@@ -450,7 +518,10 @@ async function removeCanvas(canvas: Canvas) {
     }).then(() => true, () => false);
     if (!confirmed) return;
     checkCanvasDirectory(directory);
-    if (activeCanvasId.value === id) await applyCanvas(nextCanvas.id, directory);
+    if (activeCanvasId.value === id) {
+      await applyCanvas(nextCanvas.id, directory);
+      saveCanvasSelection(directory, nextCanvas.id);
+    }
     const readNodes = async (canvasId: string) => {
       const data = await files.readJson<{ toonflowCanvas?: boolean; nodes?: { id: string; data?: unknown }[] }>(canvasId);
       if (data?.toonflowCanvas !== true || !Array.isArray(data.nodes) || data.nodes.some(node => !node || typeof node.id !== "string")) {
@@ -551,6 +622,8 @@ async function addCanvas(name?: string, signal?: AbortSignal): Promise<string> {
     canvases.value = [...canvases.value, canvas];
     signal?.throwIfAborted();
     await applyCanvas(canvas.id, directory, signal);
+    checkCanvasDirectory(directory);
+    saveCanvasSelection(directory, canvas.id);
     canvasListVisible.value = false;
     return canvas.id;
   } finally {
@@ -752,7 +825,10 @@ async function renameCanvasFile(id: string, name: string, directory: string, sig
     await useWorkspaceFiles(directory).rename(id, target);
     checkCanvasDirectory(directory);
     // 文件已改名时先更新保存路径，再响应取消，避免自动保存重新创建旧文件。
-    if (activeCanvasId.value === id) activeCanvasId.value = target;
+    if (activeCanvasId.value === id) {
+      activeCanvasId.value = target;
+      saveCanvasSelection(directory, target);
+    }
     if (newCanvasId.value === id) newCanvasId.value = target;
     if (editingId.value === id) editingId.value = target;
     Object.assign(canvas, { id: target, name });
@@ -931,7 +1007,7 @@ defineExpose({ getCanvases, peekCanvases, initialized, addCanvas, switchCanvas, 
 }
 
 .canvasMenu {
-  margin-left: 76px;
+  margin-left: var(--workspaceMenuOffset, 76px);
   min-width: 0;
 
   .menuContent {
@@ -963,9 +1039,12 @@ defineExpose({ getCanvases, peekCanvases, initialized, addCanvas, switchCanvas, 
       }
 
       :deep(.el-input__inner) {
+        overflow: hidden;
         font-family: inherit;
         font-weight: inherit;
         letter-spacing: inherit;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
     }
 
@@ -976,7 +1055,7 @@ defineExpose({ getCanvases, peekCanvases, initialized, addCanvas, switchCanvas, 
       font-family: inherit;
       font-size: 13px;
       :deep(> span) { display: flex; align-items: center; gap: 4px; min-width: 0; }
-      span { min-width: 0; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+      span { min-width: 0; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     }
 
   }

@@ -368,6 +368,7 @@ async function startGeneration(autoCreation = false) {
   if (references.some(item => item.value === undefined)) throw new Error("引用节点暂无内容，请先补充引用内容");
   if (!input) throw new Error("请先选择图片模型");
   const controller = new AbortController();
+  const previousTaskIds = new Set(generationState.taskIds());
   const inpaintData: ImageInpaint | undefined = data.value.inpaint && JSON.parse(JSON.stringify(data.value.inpaint));
   generationController = controller;
   // ACT: 工具立即返回；任务身份先保存，卸载只停止等待，重新打开后复查。
@@ -383,7 +384,8 @@ async function startGeneration(autoCreation = false) {
     .finally(() => {
       generationController = undefined;
     });
-  return { status: "generating" };
+  const taskIds = generationState.taskIds().filter(id => !previousTaskIds.has(id));
+  return { status: "generating", ...(taskIds.length ? { taskIds } : {}) };
 }
 
 nodeEvent.on("save", (reason) => {
@@ -515,7 +517,7 @@ nodeTools.register({
 
 nodeTools.register({
   name: "generateImage",
-  description: "启动此节点的后台普通图片生成，使用普通生成提示词、模型、分辨率、比例和参考图片；局部重绘模式下须先退出；立即返回已开始，用 getGenerationStatus 查询完成结果，cancelGeneration 停止生成",
+  description: "启动此节点的后台普通图片生成，使用普通生成提示词、模型、分辨率、比例和参考图片；局部重绘模式下须先退出；立即返回已开始，自动模式会返回 taskIds，有 taskIds 时可直接传给 waitMediaTask，不再调用 getGenerationStatus；否则用 getGenerationStatus 查询完成结果，cancelGeneration 停止生成",
   parameters: z.strictObject({}),
   execute(_args, { signal, autoCreation }) {
     signal?.throwIfAborted();

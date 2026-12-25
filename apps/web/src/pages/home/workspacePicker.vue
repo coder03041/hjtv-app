@@ -1,10 +1,28 @@
 <template>
-  <el-button v-if="!hideTrigger" class="workspaceButton" :class="{ unselected: !selectedDirectory }" text :icon="IconFolder" :loading="selecting" :disabled="loading || disabled" :title="selectedDirectory || '选择工作目录'" aria-label="选择工作目录" @click="chooseDirectory">
+  <el-button v-if="!hideTrigger" class="workspaceButton" :class="{ unselected: !selectedDirectory }" text :icon="IconFolder" :loading="selecting" :disabled="loading || disabled" :title="selectedDirectory || selectedPlaceholder" :aria-label="selectedPlaceholder" @click="chooseDirectory">
     <span class="directoryName">{{ selectedDirectoryName }}</span>
     <component :is="dialogVisible ? IconChevronUp : IconChevronDown" :size="14" aria-hidden="true" />
   </el-button>
-  <el-dialog v-model="dialogVisible" :title="!publicWeb && isLocalMobile ? '选择手机工作空间' : '选择或新建服务器工作空间'" width="min(680px, 92vw)" appendToBody :closeOnClickModal="!editing" :closeOnPressEscape="!editing" :showClose="!editing" @close="finishSelection?.(null)">
-    <div class="workspaceBrowser">
+  <el-dialog v-model="dialogVisible" :title="dialogTitle" width="min(680px, 92vw)" appendToBody :closeOnClickModal="!editing" :closeOnPressEscape="!editing" :showClose="!editing" @close="settleSelection(null)">
+    <div v-if="isProjectMode" class="workspaceBrowser">
+      <div class="directoryHeader">
+        <el-text class="directoryPath" truncated :title="projectRoot ? '当前工作空间根目录' : '当前工作空间根目录不可用'">{{ projectRoot ? "当前工作空间根目录" : loading ? "正在读取当前工作空间…" : "当前工作空间根目录不可用" }}</el-text>
+        <el-button v-if="browseError" :disabled="loading || editing" @click="loadProjects">重试</el-button>
+      </div>
+      <el-alert v-if="browseError" :title="browseError" type="error" :closable="false" />
+      <el-text v-else class="rootHint" type="info" size="small">请选择一个项目进入工作区，或点击“新建项目”在当前工作空间根目录创建项目文件夹。</el-text>
+      <el-table v-loading="loading" :data="projects" height="300" emptyText="当前工作空间暂无项目，点击“新建项目”创建" highlightCurrentRow rowKey="directory" @rowClick="(row: WorkspaceProject) => selectProjectRow(row)" @rowDblclick="(row: WorkspaceProject) => openProjectRow(row)">
+        <el-table-column label="项目" minWidth="200">
+          <template #default="{ row }">
+            <span class="projectEntry">
+              <el-button class="entryName" link :icon="IconFolder" :title="row.name" :disabled="loading || editing" @click="selectProjectRow(row as WorkspaceProject)">{{ row.name }}</el-button>
+              <el-tag v-if="row.root" size="small" effect="plain">根目录</el-tag>
+            </span>
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
+    <div v-else class="workspaceBrowser">
       <div class="directoryHeader">
         <el-button :icon="IconArrowLeft" circle :disabled="loading || editing || !listing?.path" aria-label="上一级目录" @click="loadDirectory(listing?.parent ?? '')" />
         <el-text class="directoryPath" truncated :title="listing?.absolutePath">{{ !publicWeb && isLocalMobile ? '手机工作区' : '服务器工作区' }}{{ listing?.path ? ` / ${listing.path}` : '' }}</el-text>
@@ -29,8 +47,14 @@
     </div>
     <template #footer>
       <el-button :disabled="editing" @click="dialogVisible = false">取消</el-button>
-      <el-button :icon="IconFolderPlus" :disabled="loading || editing || !listing || !!browseError" @click="createWorkspaceFolder">新建工作空间</el-button>
-      <el-button type="primary" :disabled="loading || editing || !listing || !listing.path || !!browseError" @click="confirmDirectory">选择此目录</el-button>
+      <template v-if="isProjectMode">
+        <el-button :icon="IconFolderPlus" :disabled="loading || editing || !projectRoot || !!browseError" @click="createProject">新建项目</el-button>
+        <el-button type="primary" :disabled="loading || editing || !selectedProject || !!browseError" @click="confirmProject">打开项目</el-button>
+      </template>
+      <template v-else>
+        <el-button :icon="IconFolderPlus" :disabled="loading || editing || !listing || !!browseError" @click="createWorkspaceFolder">新建工作空间</el-button>
+        <el-button type="primary" :disabled="loading || editing || !listing || !listing.path || !!browseError" @click="confirmDirectory">选择此目录</el-button>
+      </template>
     </template>
   </el-dialog>
 </template>
@@ -42,6 +66,7 @@ import { computed, onBeforeUnmount, ref } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { IconFolder, IconFolderPlus, IconFile, IconChevronDown, IconChevronUp, IconArrowLeft } from "@tabler/icons-vue";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
+import { createWorkspaceProject, listWorkspaceProjects, promptCreateProjectName, type WorkspaceProject } from "@/lib/workspaceProjects";
 import { actualPlatform, isLocalMobile } from "@/lib/platform";
 import { currentUser, publicWeb } from "@/stores/multiTenant";
 
@@ -54,9 +79,16 @@ type DirectoryListing = {
 };
 
 const selectedDirectory = defineModel<string>({ default: "" });
-const props = defineProps<{ disabled?: boolean; hideTrigger?: boolean }>();
+const props = withDefaults(defineProps<{ disabled?: boolean; hideTrigger?: boolean; mode?: "project" | "directory" }>(), { mode: "directory" });
+const emit = defineEmits<{ select: [selection: { directory: string; name: string }] }>();
+const isProjectMode = computed(() => props.mode === "project");
+const selectedPlaceholder = computed(() => (isProjectMode.value ? "选择项目" : "选择工作目录"));
+const dialogTitle = computed(() => {
+  if (!publicWeb.value && isLocalMobile) return isProjectMode.value ? "选择项目" : "选择手机工作空间";
+  return isProjectMode.value ? "选择或新建项目" : "选择或新建服务器工作空间";
+});
 const selectedDirectoryName = computed(() => {
-  if (!selectedDirectory.value) return translate("选择工作目录");
+  if (!selectedDirectory.value) return selectedPlaceholder.value;
   const name = selectedDirectory.value.split(/[\\/]/).filter(Boolean).at(-1) || selectedDirectory.value;
   const userId = currentUser.value?.role === "user" ? currentUser.value.id : "";
   // ACT: 兼容旧状态中误选账号工作区根目录；根目录不是项目目录，避免把内部 UUID 直接展示给用户。
@@ -67,35 +99,78 @@ const selecting = ref(false);
 const loading = ref(false);
 const editing = ref(false);
 const listing = ref<DirectoryListing>();
+const projects = ref<WorkspaceProject[]>([]);
+const projectRoot = ref("");
+const selectedProject = ref<WorkspaceProject>();
 const browseError = ref("");
 let finishSelection: ((directory: string | null) => void) | undefined;
-onBeforeUnmount(() => finishSelection?.(null));
+onBeforeUnmount(() => settleSelection(null));
 defineExpose({ chooseDirectory, selecting });
+
+function settleSelection(directory: string | null) {
+  const resolve = finishSelection;
+  finishSelection = undefined;
+  resolve?.(directory);
+}
+
+function commitSelection(directory: string, name?: string) {
+  selectedDirectory.value = directory;
+  const projectName = name?.trim() || directory.split(/[\\/]/).filter(Boolean).at(-1) || directory;
+  emit("select", { directory, name: projectName });
+  settleSelection(directory);
+}
+
+function errorMessage(error: unknown, fallback: string) {
+  if (axios.isAxiosError<{ message?: string }>(error)) return error.response?.data?.message || fallback;
+  return error instanceof Error && error.message ? error.message : fallback;
+}
 
 async function chooseDirectory(): Promise<string | null> {
   if (selecting.value || loading.value || props.disabled) return null;
   selecting.value = true;
   try {
-    if (!publicWeb.value && actualPlatform.isLocalDesktop) {
+    if (!isProjectMode.value && !publicWeb.value && actualPlatform.isLocalDesktop) {
       const { data } = await axios.post<{ data: { directory: string | null } }>("/api/desktop/selectDirectory", null, { headers: { "x-toonflow-desktop": "1" } });
-      if (data.data.directory) selectedDirectory.value = data.data.directory;
+      if (data.data.directory) commitSelection(data.data.directory);
       return data.data.directory;
     }
-    if (!publicWeb.value) {
+    if (!isProjectMode.value && !publicWeb.value) {
       const { data } = await axios.post<{ code: number; data: { native: boolean; directory: string | null } }>("/api/workspaces/selectDirectory", null, { headers: { "x-toonflow-workspace": "1" } });
       if (data.data.native) {
-        if (data.data.directory) selectedDirectory.value = data.data.directory;
+        if (data.data.directory) commitSelection(data.data.directory);
         return data.data.directory;
       }
     }
     dialogVisible.value = true;
-    void loadDirectory("");
+    selectedProject.value = undefined;
+    if (isProjectMode.value) void loadProjects();
+    else void loadDirectory("");
     return await new Promise<string | null>(resolve => { finishSelection = resolve; });
   } catch (error) {
-    ElMessage.error(axios.isAxiosError<{ message?: string }>(error) ? error.response?.data?.message || "无法打开文件夹选择器，请重试" : "无法打开文件夹选择器，请重试");
+    ElMessage.error(errorMessage(error, isProjectMode.value ? "无法打开项目选择器，请重试" : "无法打开文件夹选择器，请重试"));
     return null;
-  }
-  finally { selecting.value = false; finishSelection = undefined; }
+  } finally { selecting.value = false; }
+}
+
+function sortProjects(items: WorkspaceProject[]) {
+  return [...items].sort((left, right) =>
+    Number(!!right.root) - Number(!!left.root) || left.name.localeCompare(right.name, "zh-CN", { numeric: true })
+  );
+}
+
+async function loadProjects() {
+  if (loading.value) return;
+  loading.value = true;
+  browseError.value = "";
+  projectRoot.value = "";
+  try {
+    const { directory, projects: items } = await listWorkspaceProjects();
+    projectRoot.value = directory;
+    projects.value = sortProjects(items);
+  } catch (error) {
+    browseError.value = errorMessage(error, "读取项目列表失败，请重试");
+    projects.value = [];
+  } finally { loading.value = false; }
 }
 
 async function loadDirectory(path: string) {
@@ -109,8 +184,42 @@ async function loadDirectory(path: string) {
     const { entries } = await useWorkspaceFiles(data.data.absolutePath).list();
     listing.value = { ...data.data, entries: entries.sort((a, b) => Number(b.type === "directory") - Number(a.type === "directory") || a.name.localeCompare(b.name, "zh-CN", { numeric: true })) };
   } catch (err) {
-    browseError.value = axios.isAxiosError<{ message?: string }>(err) ? err.response?.data?.message || "读取目录失败，请重试" : "读取目录失败，请重试";
+    browseError.value = errorMessage(err, "读取目录失败，请重试");
   } finally { loading.value = false; }
+}
+
+function selectProjectRow(project: WorkspaceProject) {
+  if (loading.value || editing.value) return;
+  selectedProject.value = project;
+}
+
+function openProjectRow(project: WorkspaceProject) {
+  if (loading.value || editing.value) return;
+  selectedProject.value = project;
+  confirmProject();
+}
+
+function confirmProject() {
+  const project = selectedProject.value;
+  if (!project || loading.value || editing.value || browseError.value) return;
+  commitSelection(project.directory, project.name);
+  dialogVisible.value = false;
+}
+
+async function createProject() {
+  if (loading.value || editing.value || browseError.value) return;
+  editing.value = true;
+  try {
+    const name = await promptCreateProjectName("请输入项目名称，项目文件夹将创建在当前工作空间根目录，创建后立即打开项目。");
+    if (!name) return;
+    loading.value = true;
+    const project = await createWorkspaceProject(name);
+    projects.value = sortProjects([project, ...projects.value.filter(item => item.directory !== project.directory)]);
+    commitSelection(project.directory, project.name);
+    dialogVisible.value = false;
+  } catch (error) {
+    ElMessage.error(errorMessage(error, "新建项目失败，请重试"));
+  } finally { loading.value = false; editing.value = false; }
 }
 
 async function manageEntry(action: "mkdir" | "rename" | "remove", entry?: WorkspaceEntry) {
@@ -151,8 +260,7 @@ async function manageEntry(action: "mkdir" | "rename" | "remove", entry?: Worksp
     }
     await loadDirectory(directory.path);
   } catch (error) {
-    if (error !== "cancel" && error !== "close") ElMessage.error(axios.isAxiosError<{ message?: string }>(error)
-      ? error.response?.data?.message || "操作失败，请重试" : error instanceof Error ? error.message : "操作失败，请重试");
+    if (error !== "cancel" && error !== "close") ElMessage.error(errorMessage(error, "操作失败，请重试"));
   } finally { editing.value = false; }
 }
 
@@ -175,19 +283,16 @@ async function createWorkspaceFolder() {
     const nextPath = [directory.path, name].filter(Boolean).join("/");
     await loadDirectory(nextPath);
     if (browseError.value || !listing.value || listing.value.path !== nextPath) return;
-    selectedDirectory.value = listing.value.absolutePath;
-    finishSelection?.(listing.value.absolutePath);
+    commitSelection(listing.value.absolutePath);
     dialogVisible.value = false;
   } catch (error) {
-    if (error !== "cancel" && error !== "close") ElMessage.error(axios.isAxiosError<{ message?: string }>(error)
-      ? error.response?.data?.message || "新建工作空间失败，请重试" : error instanceof Error ? error.message : "新建工作空间失败，请重试");
+    if (error !== "cancel" && error !== "close") ElMessage.error(errorMessage(error, "新建工作空间失败，请重试"));
   } finally { editing.value = false; }
 }
 
 function confirmDirectory() {
   if (loading.value || editing.value || !listing.value || !listing.value.path || browseError.value) return;
-  selectedDirectory.value = listing.value.absolutePath;
-  finishSelection?.(listing.value.absolutePath);
+  commitSelection(listing.value.absolutePath);
   dialogVisible.value = false;
 }
 </script>
@@ -225,6 +330,16 @@ function confirmDirectory() {
   }
 
   .rootHint { line-height: 1.5; }
+
+  .projectEntry {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+
+    .entryName { flex: 0 1 auto; min-width: 0; }
+    .el-tag { flex-shrink: 0; }
+  }
 
   .entryName {
     max-width: 100%;

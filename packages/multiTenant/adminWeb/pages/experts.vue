@@ -60,7 +60,7 @@
       </div>
     </template>
 
-    <el-dialog v-model="dialogVisible" class="expertDialog" :title="editingId ? translate('编辑技能专家') : translate('新增技能专家')" width="min(860px, calc(100vw - 32px))" alignCenter appendToBody destroyOnClose :closeOnClickModal="!formSaving" :closeOnPressEscape="!formSaving" :showClose="!formSaving" @opened="formRef?.clearValidate()">
+    <el-dialog v-model="dialogVisible" class="expertDialog" :title="editingId ? translate('编辑技能专家') : translate('新增技能专家')" width="min(860px, calc(100vw - 32px))" alignCenter appendToBody destroyOnClose :closeOnClickModal="!formSaving && !aiFilling" :closeOnPressEscape="!formSaving && !aiFilling" :showClose="!formSaving && !aiFilling" @opened="formRef?.clearValidate()" @closed="resetAiFill">
       <div class="dialogBody">
         <section class="expertPreview" :style="accentStyle(form.accentColor)" aria-label="用户端卡片预览">
           <p class="previewLabel">{{ translate("用户端卡片预览") }}</p>
@@ -90,9 +90,22 @@
           </div>
         </section>
 
+        <section class="aiFillPanel" aria-label="大模型一键识别填充">
+          <div class="aiFillHeading">
+            <strong class="aiFillTitle"><icon-wand :size="16" aria-hidden="true" />{{ translate("大模型一键识别填充") }}</strong>
+            <span class="fieldHint">{{ translate("输入专家方向描述，或先选择关联技能；一键识别并填充名称、简介、图标、绑定技能、开场灵感和系统提示词等表单。") }}</span>
+          </div>
+          <el-input v-model="aiBrief" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" :maxlength="2000" showWordLimit :disabled="formSaving || aiFilling" :placeholder="translate('例如：面向电玩城门店的同城获客短视频专家，主打抓娃娃挑战与到店引流；留空时按已选技能文档识别')" />
+          <div class="aiFillActions">
+            <span class="fieldHint">{{ translate("仅填充表单，不会自动保存；填充后可继续修改。") }}</span>
+            <el-button type="primary" :icon="IconWand" :loading="aiFilling" :disabled="formSaving || aiFilling" @click="aiFill">{{ translate("一键识别填充") }}</el-button>
+          </div>
+          <el-alert v-if="aiError" class="formError" :title="aiError" type="error" :closable="false" showIcon />
+        </section>
+
         <el-alert v-if="formError" class="formError" :title="formError" type="error" :closable="false" showIcon />
 
-        <el-form ref="formRef" class="expertForm" :model="form" :rules="formRules" labelPosition="top" :disabled="formSaving" @submit.prevent="submitForm">
+        <el-form ref="formRef" class="expertForm" :model="form" :rules="formRules" labelPosition="top" :disabled="formSaving || aiFilling" @submit.prevent="submitForm">
           <div class="formGrid">
             <el-form-item :label="translate('名称')" prop="name" required>
               <el-input v-model="form.name" :maxlength="40" showWordLimit :placeholder="translate('例如：电商带货')" />
@@ -134,6 +147,10 @@
               <el-input v-model="form.systemPrompt" type="textarea" :autosize="{ minRows: 4, maxRows: 10 }" :maxlength="8000" showWordLimit :placeholder="translate('描述该专家的创作风格、关注重点与输出要求')" />
               <p class="fieldHint">{{ translate("专属系统提示词仅在服务端注入 Agent，不会暴露给普通用户。") }}</p>
             </el-form-item>
+            <el-form-item class="fullField" :label="translate('一键成片默认规格')" prop="autoDefaults">
+              <el-input v-model="form.autoDefaults" type="textarea" :autosize="{ minRows: 3, maxRows: 8 }" :maxlength="2000" showWordLimit :placeholder="translate('描述一键成片默认的画面比例、时长、风格与节奏要求')" />
+              <p class="fieldHint">{{ translate("留空时继承所绑定技能的默认规格，未绑定技能时使用通用规格。") }}</p>
+            </el-form-item>
             <el-form-item class="fullField" :label="translate('首页输入框引导语')" prop="placeholder">
               <el-input v-model="form.placeholder" :maxlength="200" showWordLimit :placeholder="translate('选中该专家时，首页输入框展示的提示语')" />
             </el-form-item>
@@ -160,8 +177,8 @@
       </div>
       <template #footer>
         <div class="dialogActions">
-          <el-button :disabled="formSaving" @click="dialogVisible = false">{{ translate("取消") }}</el-button>
-          <el-button type="primary" :loading="formSaving" :disabled="formSaving" @click="submitForm">{{ translate("确定") }}</el-button>
+          <el-button :disabled="formSaving || aiFilling" @click="dialogVisible = false">{{ translate("取消") }}</el-button>
+          <el-button type="primary" :loading="formSaving" :disabled="formSaving || aiFilling" @click="submitForm">{{ translate("确定") }}</el-button>
         </div>
       </template>
     </el-dialog>
@@ -192,17 +209,34 @@ import "element-plus/es/components/switch/style/css";
 import "element-plus/es/components/tag/style/css";
 
 type ExpertStorage = { provider: "mysql" | "sqlite" | "file"; target: string };
-type ExpertsSnapshot = SkillExpertsSnapshot & { skills?: SkillExpertSkillOption[]; storage?: ExpertStorage };
+type ExpertPayload = Omit<SkillExpert, "autoDefaults"> & { autoDefaults?: string };
+type ExpertRecord = Omit<SkillExpert, "autoDefaults"> & { autoDefaults: string };
+type ExpertsSnapshotPayload = Omit<SkillExpertsSnapshot, "items"> & { items: ExpertPayload[] };
+type ExpertsSnapshot = ExpertsSnapshotPayload & { skills?: SkillExpertSkillOption[]; storage?: ExpertStorage };
+type AiFillExpertResult = {
+  id?: string;
+  name: string;
+  subtitle: string;
+  icon: SkillExpertIcon;
+  accentColor: string;
+  skillNames: string[];
+  starterPrompts: string[];
+  systemPrompt: string;
+  autoDefaults: string;
+  placeholder: string;
+};
 
 const props = withDefaults(defineProps<{
   request: AdminRequest;
   onSessionExpired?: () => void;
   getUrl?: string;
   saveUrl?: string;
+  aiFillUrl?: string;
   embedded?: boolean;
 }>(), {
   getUrl: "/api/multiTenant/experts/get",
   saveUrl: "/api/multiTenant/experts/save",
+  aiFillUrl: "/api/multiTenant/experts/aiFill",
   embedded: false,
 });
 const emit = defineEmits<{ saved: [items: SkillExpert[]] }>();
@@ -220,8 +254,8 @@ const iconComponents: Record<SkillExpertIcon, Component> = {
   bolt: IconBolt,
 };
 const accentPresets = ["#3b82f6", "#6366f1", "#8b5cf6", "#ec4899", "#f97316", "#f59e0b", "#10b981", "#06b6d4"];
-const items = ref<SkillExpert[]>([]);
-const savedItems = ref<SkillExpert[]>([]);
+const items = ref<ExpertRecord[]>([]);
+const savedItems = ref<ExpertRecord[]>([]);
 const revision = ref(0);
 const skills = ref<SkillExpertSkillOption[]>([]);
 const storage = ref<ExpertStorage>();
@@ -237,7 +271,11 @@ const formError = ref("");
 const requestError = ref("");
 const failedAvatars = ref<Record<string, boolean>>({});
 const formAvatarFailed = ref(false);
-const form = ref<SkillExpert>(blankForm());
+const form = ref<ExpertRecord>(blankForm());
+const aiBrief = ref("");
+const aiFilling = ref(false);
+const aiError = ref("");
+let aiFillController: AbortController | undefined;
 const controller = new AbortController();
 const busy = computed(() => loading.value || saving.value || confirmingReload.value);
 const dirty = computed(() => JSON.stringify(items.value) !== JSON.stringify(savedItems.value));
@@ -279,21 +317,27 @@ const formRules: FormRules = {
     else callback();
   }, trigger: "change" }],
   systemPrompt: [{ max: 8000, message: translate("系统提示词不能超过 8000 个字符"), trigger: "blur" }],
+  autoDefaults: [{ max: 2000, message: translate("一键成片默认规格不能超过 2000 个字符"), trigger: "blur" }],
   placeholder: [{ max: 200, message: translate("引导语不能超过 200 个字符"), trigger: "blur" }],
 };
 
 watch(() => form.value.avatarUrl, () => { formAvatarFailed.value = false; });
 watch(() => form.value.visible, visible => { if (!visible) form.value.isDefault = false; });
 
-function blankForm(): SkillExpert {
+function blankForm(): ExpertRecord {
   return {
     id: "", name: "", subtitle: "", icon: "sparkles", avatarUrl: "", accentColor: "#3b82f6", skillNames: [],
-    starterPrompts: [], systemPrompt: "", placeholder: "", visible: true, isDefault: false, sortOrder: 0,
+    starterPrompts: [], systemPrompt: "", autoDefaults: "", placeholder: "", visible: true, isDefault: false, sortOrder: 0,
   };
 }
 
-function copyItem(item: SkillExpert): SkillExpert {
-  return { ...item, skillNames: [...item.skillNames], starterPrompts: [...(item.starterPrompts ?? [])] };
+function copyItem(item: ExpertPayload): ExpertRecord {
+  return {
+    ...item,
+    skillNames: [...item.skillNames],
+    starterPrompts: [...(item.starterPrompts ?? [])],
+    autoDefaults: item.autoDefaults ?? "",
+  };
 }
 
 function addStarterPrompt() {
@@ -355,7 +399,7 @@ function nextExpertId() {
   return id;
 }
 
-function applySnapshot(snapshot: SkillExpertsSnapshot) {
+function applySnapshot(snapshot: ExpertsSnapshotPayload) {
   items.value = snapshot.items.map(copyItem);
   savedItems.value = snapshot.items.map(copyItem);
   revision.value = snapshot.revision;
@@ -406,7 +450,7 @@ async function save() {
   saving.value = true;
   requestError.value = "";
   try {
-    const result = await props.request<SkillExpertsSnapshot>({
+    const result = await props.request<ExpertsSnapshot>({
       method: "PUT", url: props.saveUrl,
       data: { items: items.value.map(copyItem), revision: revision.value }, signal: controller.signal,
     });
@@ -422,7 +466,7 @@ async function save() {
   }
 }
 
-function normalizeOrder(list: SkillExpert[]) {
+function normalizeOrder(list: ExpertRecord[]) {
   return list.map((item, index) => ({ ...item, sortOrder: index }));
 }
 
@@ -459,6 +503,7 @@ async function removeItem(item: SkillExpert) {
 
 function openCreate() {
   if (busy.value) return;
+  resetAiFill();
   editingId.value = "";
   formError.value = "";
   formAvatarFailed.value = false;
@@ -473,6 +518,7 @@ function openCreate() {
 
 function openEdit(item: SkillExpert) {
   if (busy.value) return;
+  resetAiFill();
   editingId.value = item.id;
   formError.value = "";
   formAvatarFailed.value = false;
@@ -480,12 +526,70 @@ function openEdit(item: SkillExpert) {
   dialogVisible.value = true;
 }
 
+function resetAiFill() {
+  aiFillController?.abort();
+  aiFillController = undefined;
+  aiFilling.value = false;
+  aiBrief.value = "";
+  aiError.value = "";
+}
+
+function applyAiFillResult(result: AiFillExpertResult) {
+  if (!editingId.value && result.id && skillExpertIdPattern.test(result.id) && !items.value.some(item => item.id === result.id)) {
+    form.value.id = result.id;
+  }
+  form.value.name = result.name.slice(0, 40);
+  if (result.subtitle) form.value.subtitle = result.subtitle.slice(0, 80);
+  if (skillExpertIcons.includes(result.icon)) form.value.icon = result.icon;
+  if (skillExpertColorPattern.test(result.accentColor)) form.value.accentColor = result.accentColor;
+  const nextSkills = result.skillNames.filter(name => skills.value.some(skill => skill.name === name && skill.enabled !== false)).slice(0, 5);
+  if (nextSkills.length || !form.value.skillNames.length) form.value.skillNames = nextSkills;
+  if (result.starterPrompts.length) form.value.starterPrompts = result.starterPrompts.map(prompt => prompt.slice(0, 120)).filter(Boolean).slice(0, 6);
+  if (result.systemPrompt) form.value.systemPrompt = result.systemPrompt.slice(0, 8000);
+  if (result.autoDefaults) form.value.autoDefaults = result.autoDefaults.slice(0, 2000);
+  if (result.placeholder) form.value.placeholder = result.placeholder.slice(0, 200);
+  formRef.value?.clearValidate();
+}
+
+async function aiFill() {
+  if (formSaving.value || aiFilling.value) return;
+  const brief = aiBrief.value.trim();
+  const skillNames = form.value.skillNames.filter(name => skills.value.some(skill => skill.name === name && skill.enabled !== false));
+  if (!brief && !skillNames.length) {
+    aiError.value = translate("请输入专家方向描述，或先选择至少一个已启用的关联技能");
+    return;
+  }
+  aiError.value = "";
+  aiFilling.value = true;
+  const fillController = new AbortController();
+  aiFillController = fillController;
+  try {
+    const result = await props.request<AiFillExpertResult>({
+      method: "POST", url: props.aiFillUrl,
+      data: { ...(brief ? { brief } : {}), skillNames },
+      signal: fillController.signal, timeout: 120_000,
+    });
+    if (fillController.signal.aborted || aiFillController !== fillController) return;
+    applyAiFillResult(result);
+    ElMessage.success(translate("已识别并填充，请核对后保存"));
+  } catch (cause) {
+    if (fillController.signal.aborted) return;
+    if ((cause as { status?: number } | null)?.status === 401) props.onSessionExpired?.();
+    aiError.value = cause instanceof Error ? cause.message : translate("智能识别填充失败，请重试");
+  } finally {
+    if (aiFillController === fillController) {
+      aiFillController = undefined;
+      aiFilling.value = false;
+    }
+  }
+}
+
 function changeAccent(value: string | null) {
   if (typeof value === "string" && skillExpertColorPattern.test(value)) form.value.accentColor = value;
 }
 
 async function submitForm() {
-  if (!formRef.value || formSaving.value) return;
+  if (!formRef.value || formSaving.value || aiFilling.value) return;
   formSaving.value = true;
   try {
     await formRef.value.validate();
@@ -505,7 +609,7 @@ async function submitForm() {
     return;
   }
   formError.value = "";
-  const value: SkillExpert = {
+  const value: ExpertRecord = {
     ...form.value,
     id: form.value.id.trim(),
     name: form.value.name.trim(),
@@ -513,6 +617,7 @@ async function submitForm() {
     avatarUrl: form.value.avatarUrl.trim(),
     accentColor: form.value.accentColor.trim(),
     systemPrompt: form.value.systemPrompt.trim(),
+    autoDefaults: form.value.autoDefaults.trim(),
     placeholder: form.value.placeholder.trim(),
     skillNames: [...new Set(form.value.skillNames.map(name => name.trim()).filter(Boolean))],
     starterPrompts,
@@ -531,6 +636,7 @@ async function submitForm() {
 onMounted(load);
 onBeforeUnmount(() => {
   controller.abort();
+  aiFillController?.abort();
   // ACT: 路由卸载时统一关闭确认弹窗，避免留下全局遮罩与悬空的 Promise。
   ElMessageBox.close();
 });
@@ -719,6 +825,48 @@ onBeforeUnmount(() => {
     }
 
     .expertItem { padding: 16px 14px; gap: 12px; }
+  }
+}
+
+.aiFillPanel {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 14px;
+  background: var(--el-fill-color-lighter);
+
+  .aiFillHeading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+  }
+
+  .aiFillTitle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--el-text-color-primary);
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .fieldHint {
+    color: var(--el-text-color-secondary);
+    font-size: 12px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+
+  .aiFillActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+
+    .el-button { min-height: 36px; margin: 0; }
   }
 }
 

@@ -89,6 +89,8 @@ export type AgentPeerMessage = {
 export type AgentConversationMessage = {
   id: string;
   entryId: string;
+  startedAt?: number;
+  finishedAt?: number;
   role: "user" | "assistant";
   content: string;
   replyTo?: string;
@@ -150,7 +152,7 @@ export function agentErrorDetails(error: unknown): Pick<AgentErrorEvent, "status
 export type AgentEvent =
   | { type: "plan"; plan: AgentPlan }
   | { type: "goal"; goal: AgentGoal | null }
-  | { type: "goalRound"; replyTo: string }
+  | { type: "goalRound"; replyTo: string; startedAt: number }
   | { type: "text" | "thinking"; blockId: string; delta?: string; content?: string; done?: boolean }
   | { type: "retry"; blockPrefix: string; replyTo?: string }
   | { type: "compaction"; active: boolean }
@@ -159,7 +161,7 @@ export type AgentEvent =
   | ({ type: "question"; callId: string; toolCallId: string } & QuestionRequest)
   | AgentErrorEvent
   | { type: "session"; file: string; runId: string }
-  | { type: "userMessage"; id: string; queueId?: string; content?: string; attachments?: { name: string; path: string; mimeType: string }[]; mentions?: AgentMention[]; delivery?: AgentMessageDelivery; automation?: AgentAutomationSource }
+  | { type: "userMessage"; id: string; startedAt: number; queueId?: string; content?: string; attachments?: { name: string; path: string; mimeType: string }[]; mentions?: AgentMention[]; delivery?: AgentMessageDelivery; automation?: AgentAutomationSource }
   | { type: "subAgent"; agent: AgentSubAgent }
   | { type: "subAgentEvent"; file: string; runId: string; event: AgentEvent }
   | { type: "report"; parentFile: string; file: string; name: string; content: string; id: string }

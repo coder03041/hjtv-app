@@ -5,8 +5,58 @@ import { isCanvasFile } from "@/pages/workspace/canvasFile";
 
 type Files = ReturnType<typeof useWorkspaceFiles>;
 type CanvasFile = { toonflowCanvas: true; nodes: Node[]; edges: Edge[]; viewport: ViewportTransform };
+type CanvasCandidate = { id: string; name: string };
 export type DocumentNode = { canvasPath: string; nodeId: string; label: string; nodeType?: string; parentNode?: string };
 export type DocumentNodeOptions = { canvasPath?: string; includeGroups?: boolean; signal?: AbortSignal; onError?: (path: string, error: unknown) => void };
+
+const canvasSelectionPrefix = "toonflow.canvasSelection:";
+
+function canvasSelectionKey(directory: string) {
+  let normalized = directory.replaceAll("\\", "/").replace(/\/+$/, "");
+  if (/^(?:[a-z]:\/|\/\/)/i.test(normalized)) normalized = normalized.toLowerCase();
+  return `${canvasSelectionPrefix}${normalized}`;
+}
+
+export function readCanvasSelection(directory: string) {
+  if (!directory || typeof localStorage === "undefined") return "";
+  try {
+    const raw = localStorage.getItem(canvasSelectionKey(directory));
+    if (!raw) return "";
+    // 旧版本会自动把首次加载的画布写入存储；只恢复带显式来源标记的用户选择。
+    const record = JSON.parse(raw) as { canvasId?: unknown; explicit?: unknown } | null;
+    return record?.explicit === true && typeof record.canvasId === "string" ? record.canvasId : "";
+  } catch { return ""; }
+}
+
+export function saveCanvasSelection(directory: string, canvasId: string) {
+  if (!directory || !canvasId || typeof localStorage === "undefined") return;
+  try { localStorage.setItem(canvasSelectionKey(directory), JSON.stringify({ canvasId, explicit: true })); }
+  catch { /* 隐私模式或存储不可用时只影响下次默认恢复，不阻断画布操作。 */ }
+}
+
+export async function findCanvasWithContent(files: Files, canvases: CanvasCandidate[], signal?: AbortSignal, checked = new Set<string>()) {
+  let best: { id: string; nodes: number; edges: number } | undefined;
+  for (const canvas of canvases) {
+    if (checked.has(canvas.id)) continue;
+    checked.add(canvas.id);
+    signal?.throwIfAborted();
+    try {
+      const data = await files.readJson<{ nodes?: unknown[]; edges?: unknown[] }>(canvas.id, signal);
+      signal?.throwIfAborted();
+      const nodes = Array.isArray(data?.nodes) ? data.nodes.length : 0;
+      const edges = Array.isArray(data?.edges) ? data.edges.length : 0;
+      const total = nodes + edges;
+      if (!total) continue;
+      if (!best || total > best.nodes + best.edges || (total === best.nodes + best.edges && nodes > best.nodes)) {
+        best = { id: canvas.id, nodes, edges };
+      }
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (axios.isCancel(error) || error instanceof Error && error.name === "AbortError") throw error;
+    }
+  }
+  return best?.id;
+}
 
 export function remapNodeReferences(node: Pick<Node, "data">, ids: ReadonlyMap<string, string>) {
   // 复制产生新节点，不能继承原节点的供应商任务身份。
@@ -33,6 +83,7 @@ export function remapNodeReferences(node: Pick<Node, "data">, ids: ReadonlyMap<s
 
 export async function findRemainingCanvas(files: Files, excludedPath: string, signal?: AbortSignal) {
   const folders = [""];
+  const remaining: CanvasCandidate[] = [];
   for (const folder of folders) {
     const { entries } = await files.list(folder, signal);
     for (const entry of entries) {
@@ -41,10 +92,13 @@ export async function findRemainingCanvas(files: Files, excludedPath: string, si
       if (entry.type === "directory") {
         if (!["assets", ".agent"].includes(entry.name.toLowerCase())) folders.push(entry.path);
       } else if (/\.json$/i.test(entry.name) && await isCanvasFile(files, entry.path, signal)) {
-        return { id: entry.path, name: entry.name.slice(0, -5) };
+        remaining.push({ id: entry.path, name: entry.name.slice(0, -5) });
       }
     }
   }
+  if (!remaining.length) return;
+  const preferredId = await findCanvasWithContent(files, remaining, signal) ?? remaining[0]!.id;
+  return remaining.find(canvas => canvas.id === preferredId);
 }
 
 export async function readCanvasFiles(files: Files, path = "", options: Omit<DocumentNodeOptions, "canvasPath"> = {}) {

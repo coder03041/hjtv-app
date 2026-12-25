@@ -41,15 +41,22 @@ ${body.trim() || `# ${displayName}`}
 }
 
 async function templateBody(template: string | undefined) {
-  if (!template || template === "blank") return "";
-  const path = resolve(skillFile.directory(), template, "SKILL.md");
-  const content = await readFile(path, "utf8").catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return "";
+  const value = template?.trim();
+  if (value === undefined || value === "blank") return "";
+  if (!value) invalid("骨架模板标识无效");
+  const name = value.startsWith("skill:") ? value.slice(6) : value;
+  if (!/^[a-z0-9][a-zA-Z0-9]*(?:-[a-zA-Z0-9]+)*$/.test(name)) invalid("骨架模板标识无效");
+  let located: Awaited<ReturnType<typeof skillFile.locate>>;
+  try {
+    located = await skillFile.locate(name);
+  } catch (error) {
+    if ((error as { status?: unknown }).status === 404) invalid("所选骨架模板技能不存在");
     throw error;
-  });
-  if (!content) return "";
+  }
+  if (!skillFile.isEnabled(name)) invalid("所选骨架模板技能已停用，不能用于创建技能");
+  const content = await readFile(located.target, "utf8");
   const match = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(content);
-  if (!match) invalid("内置技能模板主文件格式无效", 503);
+  if (!match) invalid("骨架模板技能主文件格式无效", 503);
   return content.slice(match[0].length);
 }
 
@@ -97,7 +104,7 @@ export async function createAdminSkill(input: {
   name: string;
   displayName?: string;
   description: string;
-  template?: "blank" | "ecommerceLive" | "vlogOral" | "tvcCommercial" | "aiComicDrama" | "aiPetDrama" | "healingPictureBook" | "knowledgeExplainer" | "seedanceDirector" | "viralRemake";
+  template?: string;
 }) {
   const name = validateSkillName(input.name);
   const displayName = input.displayName?.trim().slice(0, 128) || name;
@@ -105,6 +112,8 @@ export async function createAdminSkill(input: {
   if (!description || description.length > 1024) invalid("技能描述必须为 1 至 1024 字符");
   const root = skillFile.directory();
   await mkdir(root, { recursive: true });
+  const rootInfo = await lstat(root);
+  if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) invalid("技能根目录必须是非符号链接目录", 403);
   const target = resolve(root, name);
   const release = lockWorkspaceFiles([root]);
   let temporary: string | undefined;
@@ -120,7 +129,7 @@ export async function createAdminSkill(input: {
     await writeAtomic(resolve(temporary, "SKILL.md"), generatedSkillMarkdown(name, displayName, description, body), { exclusive: true });
     await rename(temporary, target);
     temporary = undefined;
-    return { name, displayName, description, template: input.template ?? "blank" };
+    return { name, displayName, description, template: input.template?.trim() || "blank" };
   } finally {
     if (temporary) await rm(temporary, { recursive: true, force: true }).catch(() => {});
     release();

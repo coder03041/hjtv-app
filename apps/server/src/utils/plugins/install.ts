@@ -378,7 +378,7 @@ async function skillArchive(bytes: Uint8Array) {
   return result;
 }
 
-export async function installSkill(fileName: string, bytes: Uint8Array, force = false, marketVersion?: string, signal?: AbortSignal, marketIdentifier?: string) {
+export async function installSkill(fileName: string, bytes: Uint8Array, mode: boolean | "builtin" = false, marketVersion?: string, signal?: AbortSignal, marketIdentifier?: string) {
   if (!fileName || fileName.length > 128 || /[\\/]/.test(fileName) || !/\.(md|zip|tar|tar\.gz|tgz)$/i.test(fileName)) invalid("请选择 .zip、.md、.tar、.tar.gz 或 .tgz 技能文件");
   skillPath(fileName);
   if (!bytes.byteLength) invalid("技能文件不能为空");
@@ -397,6 +397,8 @@ export async function installSkill(fileName: string, bytes: Uint8Array, force = 
   // ACT: 兼容本地创建的小驼峰名称与既有短横线名称，不修改包内标识。
   if (typeof name !== "string" || name.length > 64 || !/^[a-z0-9][a-zA-Z0-9]*(?:-[a-zA-Z0-9]+)*$/.test(name)) invalid("技能 name 必须为不超过 64 字符的小驼峰或短横线名称");
   skillPath(name);
+  const builtin = mode === "builtin";
+  if (builtin && fileName !== `${name}.md`) invalid("内置技能文件名与技能标识不一致");
   if (typeof description !== "string" || !description.trim() || description.length > 1024) invalid("技能 description 必须为 1 至 1024 字符");
   const root = dirname(conf.path);
   const directory = join(root, "skills");
@@ -407,7 +409,10 @@ export async function installSkill(fileName: string, bytes: Uint8Array, force = 
   let temporary: string | undefined;
   let preserveBackup = false;
   try {
-    const existing = (await readdir(directory)).find(item => item.toLowerCase() === name.toLowerCase());
+    const entries = await readdir(directory);
+    const existing = entries.find(item => item.toLowerCase() === name.toLowerCase());
+    // 内置单文件沿用目录技能的补齐规则，保留同名安装及用户修改。
+    if (builtin && (existing || entries.some(item => item.toLowerCase() === fileName.toLowerCase()))) return { name };
     if (existing && existing !== name) invalid(t`技能目录“${existing}”与“${name}”大小写冲突，请先统一名称`, 409);
     if (existing) {
       if (!(await lstat(target)).isDirectory()) invalid("现有技能必须是独立的普通目录", 403);
@@ -415,7 +420,7 @@ export async function installSkill(fileName: string, bytes: Uint8Array, force = 
       if (!current.isFile()) invalid("现有技能主文件必须是普通文件", 403);
       const entries = await readdir(target, { recursive: true, withFileTypes: true });
       if (entries.some(entry => entry.name.toLowerCase() === "skill.md" && join(entry.parentPath, entry.name) !== join(target, "SKILL.md"))) invalid("目录中包含其他技能，不能整体替换", 409);
-      if (!force) {
+      if (mode !== true) {
         let version: unknown;
         let existingSkillValid = false;
         if (current.size <= maxBytes) {
@@ -460,7 +465,7 @@ export async function installSkill(fileName: string, bytes: Uint8Array, force = 
       }
       throw error;
     }
-    recordInstalledAt("skill", name);
+    if (!builtin) recordInstalledAt("skill", name);
     return { name };
   } finally {
     try {

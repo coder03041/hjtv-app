@@ -25,7 +25,7 @@
       </chat-item>
       <div class="messageSpace" :style="{ height: `${messageVirtualizer.getTotalSize()}px` }">
         <div
-          v-for="{ item, row } in visibleMessages"
+          v-for="{ item, row, parts, hasWork, activity } in visibleMessages"
           :key="item.id"
           :ref="measureMessage"
           :data-index="row.index"
@@ -43,7 +43,24 @@
                 <span v-if="item.role === 'user' && item.delivery?.mode === 'steer'" class="steeringLabel" title="当前任务的补充引导，已完成的操作不会撤销"><icon-corner-down-right :size="14" aria-hidden="true" />引导</span>
                 <div v-if="item.report" class="reportHeader"><icon-users-group :size="14" />{{ item.report.name }} 上报</div>
                 <div v-if="item.agentMessage" class="reportHeader"><icon-users-group :size="14" />来自 {{ item.agentMessage.fromName }} 的消息</div>
-                <template v-for="part in item.parts" :key="part.id">
+                <div v-if="hasWork" class="workStatus">
+                  <button class="workSummary" type="button" :aria-expanded="!!item.workExpanded" @click="item.workExpanded = !item.workExpanded">
+                    {{ workLabel(item) }}
+                    <component :is="item.workExpanded ? IconChevronDown : IconChevronRight" :size="14" aria-hidden="true" />
+                  </button>
+                  <template v-if="item.streaming">
+                    <div v-if="activity.label || activity.detail" class="workActivity">
+                      <IconTerminal2 :size="14" aria-hidden="true" />
+                      <span class="workActivityLabel">{{ activity.label }}</span>
+                      <span v-if="activity.detail" class="workActivityDetail" :title="activity.detail">{{ activity.detail }}</span>
+                    </div>
+                    <div class="workProcessing" role="status" aria-live="polite">
+                      <IconLoader2 class="workProcessingIcon" :size="14" aria-hidden="true" />
+                      <span>处理中...</span>
+                    </div>
+                  </template>
+                </div>
+                <template v-for="part in parts" :key="part.id">
                   <chat-reasoning v-if="part.type === 'thinking' && part.content" class="messageReasoning" :collapsed="part.collapsed ?? true" expandIconPlacement="left" @update:collapsed="part.collapsed = $event">
                     <template #expandIcon><component :is="(part.collapsed ?? true) ? IconChevronRight : IconChevronDown" :size="14" aria-hidden="true" /></template>
                     <template #header>
@@ -55,7 +72,7 @@
                     </template>
                     <messageMarkdown v-if="!(part.collapsed ?? true)" :content="part.content" :streaming="!!item.streaming" :directory="directory" />
                   </chat-reasoning>
-                  <toolMessage v-else-if="part.type === 'tool' && !isBrowserTool(part.tool)" v-model:collapsed="part.collapsed" :tool="part.tool" :directory="directory" :active="active" @copy="emit('copy', $event)" />
+                  <toolMessage v-else-if="part.type === 'tool'" v-model:collapsed="part.collapsed" :tool="part.tool" :directory="directory" :active="active" @copy="emit('copy', $event)" />
                   <messageMarkdown v-else-if="part.type === 'text' && part.content" :content="part.content" :streaming="!!item.streaming" :directory="directory" />
                 </template>
                 <attachmentList v-if="item.attachments?.length" :attachments="item.attachments" :directory="directory" />
@@ -76,6 +93,9 @@
               </template>
               <el-button v-if="!item.report && !item.agentMessage" class="messageAction" text circle :loading="branchingId === item.id" :disabled="locked || remoteRunning || !(item.entryId || item.replyTo)" aria-label="从此消息创建分支" title="从此消息创建分支" @click="emit('branch', item)"><icon-arrow-fork v-if="branchingId !== item.id" :size="14" style="transform: rotate(90deg)" aria-hidden="true" /></el-button>
               <el-button v-if="!item.report && !item.agentMessage" class="messageAction" text circle :loading="deletingId === item.id" :disabled="locked || remoteRunning" aria-label="删除消息" title="删除消息" @click="emit('delete', item)"><icon-trash v-if="deletingId !== item.id" :size="14" /></el-button>
+              <el-tooltip v-if="item.role === 'user' && item.startedAt" :content="startTimeLabel(item.startedAt)" placement="top">
+                <time class="startTime" :datetime="new Date(item.startedAt).toISOString()" :aria-label="startTimeLabel(item.startedAt)" tabindex="0">{{ shortTime.format(item.startedAt) }}</time>
+              </el-tooltip>
             </template>
           </div>
           <browserPanel v-if="browserMessages.tools.has(item.id)" class="browserPreview" :tools="browserMessages.tools.get(item.id)!" :directory="directory" :active="active" :live="item.id === browserMessages.liveMessageId" />
@@ -89,10 +109,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onUpdated, ref, watch, type ComponentPublicInstance } from "vue";
 import { defaultRangeExtractor, observeElementRect, useVirtualizer } from "@tanstack/vue-virtual";
-import { IconArrowDown, IconArrowFork, IconArrowUpRight, IconAtom, IconCalendarClock, IconChevronDown, IconChevronRight, IconCopy, IconCornerDownRight, IconMovie, IconPencil, IconPhoto, IconTrash, IconUsersGroup, IconVector, IconX } from "@tabler/icons-vue";
+import { IconArrowDown, IconArrowFork, IconArrowUpRight, IconAtom, IconCalendarClock, IconChevronDown, IconChevronRight, IconCopy, IconCornerDownRight, IconLoader2, IconMovie, IconPencil, IconPhoto, IconTerminal2, IconTrash, IconUsersGroup, IconVector, IconX } from "@tabler/icons-vue";
 import logoUrl from "@toonflow/assets/logo.svg";
 import browserPanel from "@toonflow/tool-browser/panel";
 import { isBrowserTool } from "@toonflow/tool-browser/client";
+import { locale, t, translate } from "@toonflow/i18n/vue";
 import type { AgentToolCall } from "@toonflow/server/agent/types";
 import chatItem from "@tdesign-vue-next/chat/es/chat-item";
 import chatReasoning from "@tdesign-vue-next/chat/es/chat-reasoning";
@@ -101,7 +122,7 @@ import attachmentList from "../attachmentList.vue";
 import mentionContent from "../mentionContent.vue";
 import { mentionPlainText } from "../mentionText";
 import toolMessage from "../toolMessage.vue";
-import type { AgentMessage } from "../types";
+import type { AgentMessage, AgentMessagePart } from "../types";
 import "tdesign-vue-next/es/style/index.css";
 import "@tdesign-vue-next/chat/es/style/index.css";
 
@@ -179,7 +200,150 @@ const messageVirtualizer = useVirtualizer<HTMLDivElement, HTMLDivElement>(comput
     },
   };
 }));
-const visibleMessages = computed(() => messageVirtualizer.value.getVirtualItems().map(row => ({ row, item: displayedMessages.value[row.index]! })));
+const shortTime = computed(() => new Intl.DateTimeFormat(locale.value, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }));
+const fullTime = computed(() => new Intl.DateTimeFormat(locale.value, { dateStyle: "full", timeStyle: "long", hourCycle: "h23" }));
+function startTimeLabel(timestamp: number) {
+  return t`开始执行时间 ${fullTime.value.format(timestamp)}`;
+}
+
+const now = ref(Date.now());
+watch(() => props.active && props.messages.some(item => item.streaming), (running, _, cleanup) => {
+  if (!running) return;
+  now.value = Date.now();
+  const timer = window.setInterval(() => { now.value = Date.now(); }, 1000);
+  cleanup(() => window.clearInterval(timer));
+}, { immediate: true });
+
+function workLabel(item: AgentMessage) {
+  const end = item.streaming ? now.value : item.finishedAt;
+  if (!item.startedAt || !end) return translate("工作过程");
+  const seconds = Math.max(0, Math.floor((end - item.startedAt) / 1000));
+  const duration = seconds >= 60 ? `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒` : `${seconds} 秒`;
+  return item.streaming ? t`已工作 ${duration}` : t`工作了 ${duration}`;
+}
+
+const nodeToolLabels: Record<string, string> = {
+  getConfig: "读取模型配置",
+  setConfig: "设置生成参数",
+  setPrompt: "编写提示词",
+  generateImage: "生成图片",
+  generateVideo: "生成视频",
+  generateAudio: "生成音频",
+  getGenerationStatus: "查询生成进度",
+  setText: "写入文本",
+  setImage: "载入图片",
+  setVideo: "载入视频",
+  setAudio: "载入音频",
+};
+const toolLabels: Record<string, string> = {
+  read: "读取文件",
+  write: "写入文件",
+  edit: "编辑文件",
+  ls: "查看目录",
+  find: "查找文件",
+  grep: "搜索内容",
+  getCanvas: "查看画布",
+  findCanvasNodes: "查找节点",
+  getCanvasNodes: "读取节点",
+  getCanvasEdges: "读取连线",
+  getNodeTools: "查询节点能力",
+  addCanvas: "新建画布",
+  switchCanvas: "切换画布",
+  renameCanvas: "重命名画布",
+  addNode: "新增节点",
+  deleteNodes: "删除节点",
+  moveNodes: "移动节点",
+  renameNodes: "重命名节点",
+  connectNodes: "连接节点",
+  deleteEdges: "删除连线",
+  selectNodes: "选择节点",
+  arrangeCanvas: "整理画布",
+  fitCanvas: "调整画布视野",
+  nodeTools: "操作节点",
+  waitMediaTask: "等待媒体任务",
+  inspectMedia: "检查媒体",
+  composeVideo: "合成成片",
+  skillOperator: "操作技能",
+  searchPluginMarket: "搜索插件",
+  installMarketPlugin: "安装插件",
+  browser: "操作浏览器",
+  webFetch: "读取网页",
+  webSearch: "联网搜索",
+  sandbox: "运行代码沙盒",
+  askUser: "向你确认",
+  subAgent: "调用子任务",
+  report: "上报结果",
+  memory: "整理记忆",
+  assetOperator: "管理素材",
+  manageAutomation: "管理自动化",
+  transcribeAudio: "转写音频",
+  listAgents: "查看团队成员",
+  sendAgentMessage: "联系队友",
+};
+function textArg(args: Record<string, unknown> | undefined, key: string) {
+  const value = args?.[key];
+  return typeof value === "string" ? value.trim() : "";
+}
+function clipped(value: string, limit = 36) {
+  return value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
+}
+function describeTool(tool: AgentToolCall) {
+  const args = tool.args;
+  if (tool.name === "nodeTools") {
+    const nodeTool = textArg(args, "name").replace(/^node:/, "");
+    const nodeArgs = args?.args && typeof args.args === "object" ? args.args as Record<string, unknown> : undefined;
+    const prompt = clipped(textArg(nodeArgs, "prompt") || textArg(nodeArgs, "text"), 30);
+    const label = nodeToolLabels[nodeTool] ?? (nodeTool || "节点函数");
+    return prompt ? `${label}：${prompt}` : label;
+  }
+  if (tool.name === "read" || tool.name === "write" || tool.name === "edit") return `${toolLabels[tool.name]} ${clipped(textArg(args, "path"))}`.trim();
+  if (tool.name === "ls") return textArg(args, "path") ? `查看目录 ${clipped(textArg(args, "path"))}` : "查看工作目录";
+  if (tool.name === "find") return textArg(args, "pattern") ? `查找文件 ${clipped(textArg(args, "pattern"))}` : "查找文件";
+  if (tool.name === "addNode") {
+    const label = clipped(textArg(args, "label"), 24);
+    return label ? `新增节点「${label}」` : "新增画布节点";
+  }
+  if (tool.name === "addCanvas") {
+    const name = clipped(textArg(args, "name"), 24);
+    return name ? `新建画布「${name}」` : "新建画布";
+  }
+  if (tool.name === "skillOperator") {
+    const name = textArg(args, "name");
+    return name ? `${textArg(args, "action") === "read" ? "读取" : "操作"}技能 ${name}` : "查看技能";
+  }
+  if (tool.name === "waitMediaTask") return `等待 ${Array.isArray(args?.taskIds) ? args.taskIds.length : 0} 个媒体任务`;
+  if (tool.name === "inspectMedia") return `检查媒体 ${clipped(textArg(args, "path"))}`.trim();
+  if (tool.name === "connectNodes") return `连接 ${Array.isArray(args?.connections) ? args.connections.length : 0} 条节点连线`;
+  if (tool.name === "renameNodes") return `重命名 ${Array.isArray(args?.renames) ? args.renames.length : 0} 个节点`;
+  if (tool.name === "deleteEdges") return `删除 ${Array.isArray(args?.edgeIds) ? args.edgeIds.length : 0} 条连线`;
+  if (tool.name === "deleteNodes") return `删除 ${Array.isArray(args?.nodeIds) ? args.nodeIds.length : 0} 个节点`;
+  if (tool.name === "getCanvasNodes" || tool.name === "getNodeTools") return `${toolLabels[tool.name]}${Array.isArray(args?.nodeIds) ? ` ${args.nodeIds.length} 个节点` : ""}`;
+  return toolLabels[tool.name] ?? tool.name ?? "工具调用";
+}
+function workActivity(item: AgentMessage) {
+  const tools = (item.parts ?? []).flatMap(part => part.type === "tool" ? [part.tool] : []);
+  if (!tools.length) return { label: item.parts?.some(part => part.type === "thinking" && part.content) ? "正在思考" : "正在处理", detail: "" };
+  const running = [...tools].reverse().find(tool => tool.status === "running");
+  const current = running ?? tools[tools.length - 1]!;
+  return {
+    label: running ? `正在执行 ${tools.length} 个步骤` : `已执行 ${tools.length} 个步骤`,
+    detail: describeTool(current),
+  };
+}
+
+function keepVisible(part: AgentMessagePart) {
+  return part.type === "tool" && (part.tool.question || ["askUser", "installMarketPlugin", "composeVideo"].includes(part.tool.name));
+}
+
+const visibleMessages = computed(() => messageVirtualizer.value.getVirtualItems().map(row => {
+  const item = displayedMessages.value[row.index]!;
+  const parts = item.parts?.filter(part => part.type === "tool" ? !isBrowserTool(part.tool) : !!part.content) ?? [];
+  // 最后一次思考或调用之后的连续正文是答复。提问、审批和成片卡片始终保留在原位置。
+  const workEnd = parts.findLastIndex(part => part.type !== "text");
+  const hasWork = workEnd >= 0 && parts.some((part, index) => index <= workEnd && !keepVisible(part));
+  const visible = hasWork && !item.workExpanded ? parts.filter((part, index) => index > workEnd || keepVisible(part)) : parts;
+  return { row, item, parts: visible, hasWork, activity: workActivity(item) };
+}));
 async function revealAutomationResult(runId: string) {
   const rows = displayedMessages.value;
   const source = rows.findIndex(item => item.automation?.runId === runId);
@@ -341,7 +505,7 @@ const welcomeSuggestions = [
       }
 
       @media (hover: hover) {
-        &:not(:hover):not(:has(:focus-visible)) {
+        &:not(.userMessage):not(:hover):not(:has(:focus-visible)) {
           .messageActions {
             opacity: 0;
             pointer-events: none;
@@ -368,6 +532,14 @@ const welcomeSuggestions = [
           height: 24px;
           padding: 0;
           color: var(--el-text-color-secondary);
+        }
+
+        .startTime {
+          margin-inline: 2px 6px;
+          color: var(--el-text-color-secondary);
+          font-size: 12px;
+          font-variant-numeric: tabular-nums;
+          cursor: default;
         }
       }
 
@@ -462,6 +634,63 @@ const welcomeSuggestions = [
         }
       }
 
+      .workStatus {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 4px;
+        min-width: 0;
+        max-width: 100%;
+      }
+
+      .workSummary {
+        display: inline-flex;
+        align-items: center;
+        align-self: flex-start;
+        gap: 4px;
+        padding: 2px 0;
+        border: 0;
+        background: transparent;
+        color: var(--el-text-color-secondary);
+        font: inherit;
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+        line-height: 20px;
+        cursor: pointer;
+
+        &:hover, &:focus-visible { color: var(--el-text-color-primary); }
+        &:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
+      }
+
+      .workActivity, .workProcessing {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        max-width: 100%;
+        color: var(--el-text-color-secondary);
+        font-size: 13px;
+        line-height: 20px;
+      }
+
+      .workActivity {
+        svg { flex-shrink: 0; }
+        .workActivityLabel { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+        .workActivityDetail {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          color: var(--el-text-color-regular);
+        }
+      }
+
+      .workProcessing {
+        font-variant-numeric: tabular-nums;
+
+        .workProcessingIcon { flex-shrink: 0; animation: workSpin 0.9s linear infinite; }
+      }
+
       .reasoningHeader {
         display: inline-flex;
         align-items: center;
@@ -501,5 +730,9 @@ const welcomeSuggestions = [
       }
     }
   }
+}
+
+@keyframes workSpin {
+  to { transform: rotate(360deg); }
 }
 </style>

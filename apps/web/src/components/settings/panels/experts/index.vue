@@ -1,5 +1,5 @@
 <template>
-  <expertsManager :request="http" getUrl="/api/experts/get" saveUrl="/api/experts/save" :embedded="true" @saved="notifyUpdated" />
+  <expertsManager :request="http" getUrl="/api/experts/get" saveUrl="/api/experts/save" aiFillUrl="/api/experts/aiFill" :embedded="true" @saved="notifyUpdated" />
 </template>
 
 <script setup lang="ts">

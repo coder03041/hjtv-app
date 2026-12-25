@@ -517,8 +517,11 @@ export async function getAgentSession(cwd: string, path: string): Promise<AgentC
     )
   );
   let replyTo: string | undefined;
+  let startedAt: number | undefined;
   let delivery: AgentMessageDelivery | undefined;
   const entriesMessages = branch.flatMap<AgentConversationMessage>((entry) => {
+    // 使用实际进入会话的时间，排队时创建的消息可能早于本轮执行。
+    if (getAgentTaskId(entry)) startedAt = Date.parse(entry.timestamp);
     if (entry.type === "custom_message" && entry.customType === "toonflowGoalRound") {
       replyTo = entry.id;
       delivery = undefined;
@@ -599,6 +602,8 @@ export async function getAgentSession(cwd: string, path: string): Promise<AgentC
       {
         id: entry.id,
         entryId: entry.id,
+        startedAt,
+        finishedAt: message.role === "assistant" ? Date.parse(entry.timestamp) : undefined,
         replyTo: message.role === "assistant" ? replyTo : undefined,
         role: message.role,
         content,
@@ -619,6 +624,7 @@ export async function getAgentSession(cwd: string, path: string): Promise<AgentC
     if (message.role === "assistant" && message.replyTo && previous?.role === "assistant" && previous.replyTo === message.replyTo) {
       previous.parts.push(...message.parts);
       previous.error = message.error;
+      previous.finishedAt = message.finishedAt;
     } else groupedMessages.push(message);
   }
   // ACT: 同轮的工具调用与多步回复合并后，只拼接一次正文。

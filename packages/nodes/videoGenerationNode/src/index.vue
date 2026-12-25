@@ -732,6 +732,7 @@ async function startGeneration(autoCreation = false) {
   }
   if (choice.mode?.length && !matchingModes.value.length) throw new Error("当前模型没有适合这些参考素材的生成模式，请更换模型或调整引用");
   const controller = new AbortController();
+  const previousTaskIds = new Set(generationState.taskIds());
   const retake = data.value.retake ? { source: sourceFile.value!.url, clips: trackClips.value.map(clip => ({ start: clip.start, end: clip.start + clip.length })) } : undefined;
   generationController = controller;
   // ACT: 工具立即返回；任务身份先保存，卸载只停止等待，重新打开后复查。
@@ -767,7 +768,8 @@ async function startGeneration(autoCreation = false) {
     .finally(() => {
       generationController = undefined;
     });
-  return { status: "generating" };
+  const taskIds = generationState.taskIds().filter(id => !previousTaskIds.has(id));
+  return { status: "generating", ...(taskIds.length ? { taskIds } : {}) };
 }
 
 /** 各片段任务结果按原选区拼回原视频；生成恢复时也走这里。 */
@@ -895,7 +897,7 @@ nodeTools.register({
 
 nodeTools.register({
   name: "generateVideo",
-  description: "启动此节点的后台视频生成，使用当前提示词、模型、模式、时长、分辨率、比例和参考素材；立即返回已开始，用 getGenerationStatus 查询完成结果，cancelGeneration 停止生成",
+  description: "启动此节点的后台视频生成，使用当前提示词、模型、模式、时长、分辨率、比例和参考素材；立即返回已开始，自动模式会返回 taskIds，有 taskIds 时可直接传给 waitMediaTask，不再调用 getGenerationStatus；否则用 getGenerationStatus 查询完成结果，cancelGeneration 停止生成",
   parameters: z.strictObject({}),
   execute(_args, { signal, autoCreation }) {
     signal?.throwIfAborted();

@@ -121,6 +121,7 @@ export function createReplyStream(reply: AgentMessage) {
     finishThinking();
     reply.content = parts.filter(part => part.type === "text").map(part => part.content).join("\n\n");
     reply.streaming = false;
+    if (reply.startedAt) reply.finishedAt = Date.now();
     for (const part of parts) {
       if (part.type === "tool" && part.tool.status === "running") part.tool.status = "interrupted";
     }
@@ -176,12 +177,14 @@ export function createConversationStream(messages: Ref<AgentMessage[]>) {
       if (previous) createReplyStream(previous).receive(event);
     } else if (event.type === "goalRound" || (event.type === "agentMessage" && event.startsTurn)) {
       ensureReply(event.type === "goalRound" ? event.replyTo : event.id);
+      reply!.startedAt = event.type === "goalRound" ? event.startedAt : Date.now();
       reply!.delivery = undefined;
     } else if (event.type === "userMessage") {
       const existing = messages.value.find(message => message.role === "user"
         && (message.entryId === event.id || (event.queueId && message.queueId === event.queueId)));
       if (existing) {
         existing.entryId = event.id;
+        existing.startedAt = event.startedAt;
         existing.queueId = event.queueId ?? existing.queueId;
         existing.content = event.content ?? existing.content;
         existing.attachments = event.attachments ?? existing.attachments;
@@ -189,8 +192,9 @@ export function createConversationStream(messages: Ref<AgentMessage[]>) {
         existing.mentions = event.mentions;
         existing.delivery = event.delivery;
         existing.automation = event.automation;
-      } else messages.value.push({ id: event.id, entryId: event.id, queueId: event.queueId, role: "user", content: event.content ?? "", attachments: event.attachments, mentions: event.mentions, delivery: event.delivery, automation: event.automation });
+      } else messages.value.push({ id: event.id, entryId: event.id, startedAt: event.startedAt, queueId: event.queueId, role: "user", content: event.content ?? "", attachments: event.attachments, mentions: event.mentions, delivery: event.delivery, automation: event.automation });
       ensureReply(event.id);
+      reply!.startedAt = event.startedAt;
       reply!.delivery = event.delivery;
     } else if (["text", "thinking", "tool", "question", "retry"].includes(event.type)) {
       ensureReply().receive(event as Extract<AgentEvent, { type: "text" | "thinking" | "tool" | "question" | "retry" }>);

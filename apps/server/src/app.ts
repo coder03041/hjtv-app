@@ -2,7 +2,7 @@ import logger from "morgan";
 import express from "express";
 import cors from "cors";
 import { dirname, resolve } from "node:path";
-import { lstat, readdir, unlink } from "@toonflow/file";
+import { lstat, readFile, readdir, unlink } from "@toonflow/file";
 import type { Request, Response, NextFunction } from "express";
 import buildRoute from "@/core";
 import { errorFromCause } from "@/lib/responseFormat";
@@ -80,6 +80,16 @@ export async function createApp({
       const pattern = type === "tool" ? /^[a-z][a-zA-Z0-9]*\.tool\.js$/ : /^[a-z][a-zA-Z0-9]*\.umd\.js$/;
       const names = entries.filter(entry => type === "skill" || type === "agent" ? entry.isDirectory() : entry.isFile() && (extNameFromFile ? !!extNameFromFile(entry.name) : pattern.test(entry.name)))
         .map(entry => entry.isDirectory() ? entry.name : extNameFromFile ? extNameFromFile(entry.name)! : entry.name.replace(/\.(?:tool|umd)\.js$/, ""));
+      if (type === "skill" && root) {
+        for (const entry of entries) {
+          if (!entry.isFile() || !/^[a-z][a-zA-Z0-9]{0,63}\.md$/.test(entry.name)) continue;
+          // ACT: 安装后通常为同名目录；若保留用户已有的单文件技能，列表查询会按含扩展名的首段匹配内置标记。
+          names.push(entry.name.slice(0, -3), entry.name);
+          if (!dataDirectory) continue;
+          const { installSkill } = await import("@/utils/plugins/install");
+          await installSkill(entry.name, await readFile(resolve(root, entry.name)), "builtin");
+        }
+      }
       return [type, new Set(names)];
     }),
   ));

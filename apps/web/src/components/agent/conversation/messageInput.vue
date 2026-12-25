@@ -119,10 +119,32 @@ const placeholder = computed(() => {
   return voiceSupported ? translate("输入消息，长按语音输入，@ 提及节点输出或全局素材…") : translate("输入消息，@ 提及节点输出或全局素材…");
 });
 const { voiceSupported, voiceState, voiceText, voiceActive, voiceButtonLabel, voiceLevel, armVoiceInput, startVoiceInput, clearVoicePress, cancelVoiceInput } = useVoiceInput({
-  getSender: () => sender,
+  captureInsert() {
+    const instance = sender;
+    if (!instance) return;
+    let position = { ...instance.getCurrentNode() };
+    const selection = window.getSelection();
+    if (selection?.focusNode && instance.chatElement.richText.contains(selection.focusNode)) {
+      for (const line of instance.chatEditor.NODES) for (const tag of line.children) {
+        if ((tag.type !== "Write" && tag.type !== "Input") || !tag.$el.contains(selection.focusNode)) continue;
+        const range = document.createRange();
+        range.selectNodeContents(tag.$el);
+        range.setEnd(selection.focusNode, selection.focusOffset);
+        position = { node: selection.focusNode, instance: tag, offset: range.toString().length };
+      }
+    }
+    return async text => {
+      if (sender !== instance) return;
+      instance.enable();
+      if (instance.chatElement.richText.contains(position.instance.$el)) position.instance.focus(Math.min(position.offset, position.instance.$el.textContent?.length ?? 0));
+      else instance.focus("last");
+      await instance.setText(text);
+    };
+  },
+  showMeter: true,
   active: () => props.active,
   disabled: () => props.disabled,
-  locked: () => locked.value,
+  locked: () => locked.value || !!sender?.chatEditor.isComposition,
   onStart() {
     mentionQuery.value = undefined;
     skillQuery.value = undefined;

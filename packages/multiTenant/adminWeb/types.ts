@@ -67,7 +67,6 @@ export type AdminSkillItem = {
 export type AdminSkillListResponse = { items: AdminSkillItem[] };
 export type AdminSkillFilesResponse = { mainPath: string; files: string[] };
 export type AdminSkillFileContent = { path: string; content: string; isMain: boolean };
-export type AdminSkillTemplate = "blank" | "ecommerceLive" | "vlogOral" | "tvcCommercial" | "aiComicDrama" | "aiPetDrama" | "healingPictureBook" | "knowledgeExplainer" | "seedanceDirector" | "viralRemake";
 
 export type PrivateMarketPluginType = "skill" | "node" | "tool" | "ext";
 export type PrivateMarketPluginState = "published" | "offline";

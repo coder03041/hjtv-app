@@ -47,10 +47,10 @@
     <el-scrollbar v-show="activeSection !== 'assets'" ref="pageScroll" class="pageScroll" @scroll="backgroundScrollTop = $event.scrollTop">
       <div class="pageBody">
         <el-main class="pageContent">
-          <homePage ref="homePageRef" v-show="activeSection === 'home'" :disabled="creating || opening" :loading="creating" @create="createProject" @open="openProject" @showSection="showSection" />
+          <homePage ref="homePageRef" v-show="activeSection === 'home'" :active="activeSection === 'home' && !settingsVisible && !mobileConnectVisible" :disabled="creating || opening || namingProject" :loading="creating" @create="createProject" @open="openProject" @showSection="showSection" />
           <topicsPage v-show="activeSection === 'topics'" :active="activeSection === 'topics'" @useExpert="launchTopicExpert" />
-          <viralRemakePage v-show="activeSection === 'viralRemake'" :active="activeSection === 'viralRemake'" :disabled="creating || opening" :loading="creating" @launchProject="createProject" @useIdea="launchTopicExpert" />
-          <projectsPage v-show="activeSection === 'projects'" :disabled="creating || opening" :loading="creating || !!relocationPicker?.selecting" @create="createProject()" @open="openProject" />
+          <viralRemakePage v-show="activeSection === 'viralRemake'" :active="activeSection === 'viralRemake'" :disabled="creating || opening || namingProject" :loading="creating" @launchProject="createProject" @useIdea="launchTopicExpert" />
+          <projectsPage v-show="activeSection === 'projects'" :disabled="creating || opening || namingProject" :loading="creating || !!relocationPicker?.selecting" @create="createProject()" @open="openProject" />
           <explorePage v-show="activeSection === 'explore'" :scrollElement="pageScroll?.wrapRef" />
           <section v-if="!publicWeb && activeSection === 'pluginMarket'" class="marketPage" aria-labelledby="marketTitle">
             <h2 id="marketTitle">插件市场</h2>
@@ -66,7 +66,7 @@
     <settings ref="settingsDialog" v-model="settingsVisible" />
     <insufficientPointsDialog v-if="publicWeb && currentUser?.role === 'user'" @openAccount="settingsDialog?.openPanel('account')" @openOrgAdmin="showSection('orgAdmin')" />
     <mobileConnect v-if="!publicWeb" v-model="mobileConnectVisible" />
-    <workspacePicker ref="relocationPicker" hideTrigger />
+    <workspacePicker ref="relocationPicker" hideTrigger mode="project" />
   </div>
 </template>
 
@@ -84,6 +84,7 @@ import logoHorizontalWhiteUrl from "@toonflow/assets/logoHorizontalWhite.png";
 import { useWorkspaceStore, type Project } from "@/stores/workspace";
 import { currentUser, publicWeb } from "@/stores/multiTenant";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
+import { createWorkspaceProject, isRemakeProjectSpace, promptCreateProjectName } from "@/lib/workspaceProjects";
 import http from "@/lib/http";
 import { waitForControlValue } from "@/lib/mcpControl";
 import settings from "@/components/settings/index.vue";
@@ -132,6 +133,7 @@ const router = useRouter();
 const pageLifetime = new AbortController();
 const creating = ref(false);
 const opening = ref(false);
+const namingProject = ref(false);
 const relocationPicker = ref<InstanceType<typeof workspacePicker>>();
 const workspaceStore = useWorkspaceStore();
 
@@ -290,7 +292,7 @@ async function enterWorkspace() {
 }
 
 async function openProject(project: Project) {
-  if (creating.value || opening.value) return;
+  if (creating.value || opening.value || namingProject.value) return;
   opening.value = true;
   try {
     const directory = project.directory;
@@ -315,25 +317,47 @@ async function openProject(project: Project) {
 
 // 爆款复刻拉片会先把参考视频写入项目空间，因此允许空目录或仅含本工坊 remake 子目录的目录进入并补齐画布。
 type ProjectRequest = NonNullable<typeof workspaceStore.pendingAgentMessage> & { allowRemakeOnly?: boolean };
+const defaultCanvas = { toonflowCanvas: true, nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } };
+const defaultCanvasPattern = /^画布\d+\.json$/;
 
-// 首页面板传入创作请求；项目面板不传，改为选择文件夹新建或打开。
+// 首页面板传入创作请求；项目面板不传，改为在默认工作区根目录新建项目文件夹并打开。
 async function createProject(request?: ProjectRequest) {
-  if (creating.value || opening.value) return;
+  if (creating.value || opening.value || namingProject.value) return;
   // 首页传入的创作请求必须有文字或附件，避免空内容新建空项目；不传请求的“新建项目”入口不受影响。
   if (request && !request.prompt.trim() && !request.attachments?.length) return;
-  const path = request ? request.directory : await relocationPicker.value?.chooseDirectory();
-  if (!path || creating.value || opening.value || pageLifetime.signal.aborted) return;
+  let projectName = "";
+  if (!request) {
+    namingProject.value = true;
+    try {
+      projectName = await promptCreateProjectName();
+    } catch (err) {
+      ElMessage.error(err instanceof Error ? err.message : "无法创建项目，请重试");
+      return;
+    } finally {
+      namingProject.value = false;
+    }
+    if (!projectName || creating.value || opening.value || pageLifetime.signal.aborted) return;
+  }
+  if (creating.value || opening.value || pageLifetime.signal.aborted) return;
   creating.value = true;
   try {
-    const { directory, empty, entries } = await useWorkspaceFiles(path).list();
-    // 爆款复刻只允许空目录或仅含本工坊 remake 子目录的目录，避免把参考视频写进已有项目。
-    const remakeOnly = empty || (entries.length === 1 && entries[0]?.name === "remake" && entries[0]?.type === "directory");
-    if (request && !empty && !(request.allowRemakeOnly && remakeOnly)) return ElMessage.warning("该文件夹不为空，请重新选择空文件夹；已有项目请使用“新建项目”入口或点击项目列表打开。");
-    // 拉片目录里已有参考视频等产物，只在缺少画布时补建，避免覆盖已有画布。
-    const hasCanvas = entries.some(entry => entry.type === "file" && /^画布\d+\.json$/.test(entry.name));
-    if (empty || !hasCanvas) await useWorkspaceFiles(directory).writeJson("画布1.json", { toonflowCanvas: true, nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } }, empty);
-    await workspaceStore.openProject(directory);
-    if (request && (request.prompt.trim() || request.attachments?.length)) {
+    let directory: string;
+    if (request) {
+      directory = request.directory;
+      const listed = await useWorkspaceFiles(directory).list();
+      directory = listed.directory;
+      const { empty, entries } = listed;
+      const files = useWorkspaceFiles(directory);
+      if (request.allowRemakeOnly) {
+        // 爆款复刻只允许空目录、remake 子目录或新建项目自带的空画布，避免把参考视频写进已有项目。
+        const remakeOnly = empty || await isRemakeProjectSpace(files, entries);
+        if (!remakeOnly) return ElMessage.warning("该文件夹包含已有项目内容，请重新选择空项目或新建项目。");
+        const hasCanvas = entries.some(entry => entry.type === "file" && defaultCanvasPattern.test(entry.name));
+        if (!hasCanvas) await files.writeJson("画布1.json", defaultCanvas, empty);
+      } else if (empty) {
+        await files.writeJson("画布1.json", defaultCanvas, true);
+      }
+      await workspaceStore.openProject(directory);
       workspaceStore.pendingAgentMessage = {
         directory: workspaceStore.project!.directory,
         prompt: request.prompt,
@@ -343,6 +367,10 @@ async function createProject(request?: ProjectRequest) {
         expertId: request.expertId,
         creationMode: request.creationMode,
       };
+    } else {
+      const created = await createWorkspaceProject(projectName);
+      await workspaceStore.openProject(created.directory);
+      workspaceStore.renameProject(workspaceStore.project!.directory, created.name);
     }
     await enterWorkspace();
   } catch (err) {

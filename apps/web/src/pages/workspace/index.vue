@@ -2,7 +2,7 @@
   <main class="workspacePage" :class="{ sideToolbar: activePanel === 'canvas' && canvasLayout.side }"
     :data-canvas-layout="activePanel === 'canvas' ? generalSettings.canvasLayoutMode : undefined"
     :data-agent-position="activePanel === 'canvas' ? canvasLayout.agent : undefined"
-    :inert="workspaceStore.projectLoadingVisible" :style="{ '--agentWidth': `${agentVisible ? agentWidth : 0}px` }">
+    :inert="workspaceStore.projectLoadingVisible" :style="{ '--agentWidth': `${agentVisible ? agentWidth : 0}px`, '--workspaceMenuOffset': workspaceMenuOffset }">
     <canvasPanel
       :key="workspaceStore.project?.directory"
       v-model:selectedTool="selectedTool"
@@ -28,7 +28,7 @@
         :fileAction="performFileAction"
         :saveNode="saveDocumentNode" />
     </keep-alive>
-    <workspaceMenu class="workspaceMenu" @openSettings="settingsVisible = true" @openAccount="settingsDialog?.openPanel('account')" />
+    <workspaceMenu ref="workspaceMenuRef" class="workspaceMenu" @openSettings="settingsVisible = true" @openAccount="settingsDialog?.openPanel('account')" />
     <div class="workspaceTools">
       <el-segmented :modelValue="activePanel" class="panelSwitcher" :options="panelOptions" size="small" aria-label="切换面板" @change="switchPanel">
         <template #default="{ item }">
@@ -111,12 +111,26 @@ function preventSideButtonNavigation(event: MouseEvent) {
 onMounted(() => {
   anonymousData.track("workspace.canvas");
   for (const eventName of sideButtonEvents) window.addEventListener(eventName, preventSideButtonNavigation, true);
+  observeWorkspaceMenu();
 });
 onScopeDispose(() => {
   for (const eventName of sideButtonEvents) window.removeEventListener(eventName, preventSideButtonNavigation, true);
 });
 const workspaceStore = useWorkspaceStore();
 useProviderBalances();
+const workspaceMenuRef = ref<InstanceType<typeof workspaceMenu>>();
+const workspaceMenuWidth = ref(0);
+const workspaceMenuOffset = computed(() => `${(workspaceMenuWidth.value || 64) + 12}px`);
+let workspaceMenuObserver: ResizeObserver | undefined;
+function observeWorkspaceMenu() {
+  const element = workspaceMenuRef.value?.$el as HTMLElement | undefined;
+  if (!element) return;
+  const update = () => { workspaceMenuWidth.value = Math.ceil(element.getBoundingClientRect().width); };
+  update();
+  if (typeof ResizeObserver === "undefined") return;
+  workspaceMenuObserver = new ResizeObserver(update);
+  workspaceMenuObserver.observe(element);
+}
 const panelOptions = [
   { label: "画布", value: "canvas", icon: IconVector },
   { label: "文档", value: "document", icon: IconFileText },
@@ -134,7 +148,10 @@ const canvasPanelRef = ref<InstanceType<typeof canvasPanel>>();
 watch(() => canvasPanelRef.value?.canvasListReady, ready => {
   workspaceStore.projectLoading = !ready;
 }, { immediate: true });
-onScopeDispose(() => { workspaceStore.projectLoading = false; });
+onScopeDispose(() => {
+  workspaceMenuObserver?.disconnect();
+  workspaceStore.projectLoading = false;
+});
 const documentPanelCache = shallowRef<{ directory: string; instance: InstanceType<typeof documentPanel> }>();
 const documentPanelRef = computed(() => documentPanelCache.value?.directory === workspaceStore.project?.directory ? documentPanelCache.value?.instance : undefined);
 watch(() => workspaceStore.project?.directory, () => {

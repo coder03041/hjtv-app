@@ -54,7 +54,7 @@
           <div class="sourceSettings">
             <div class="fieldBlock">
               <span class="fieldLabel">{{ translate("目标项目空间") }}</span>
-              <workspacePicker v-model="directory" :disabled="busy" />
+              <workspacePicker v-model="directory" mode="project" :disabled="busy" />
               <p class="fieldHint">{{ translate("请选择一个空文件夹作为复刻项目空间，拉片帧与画布产物会保存在这里") }}</p>
             </div>
             <div class="fieldBlock">
@@ -275,6 +275,7 @@ import modelPopover from "@/components/modelPopover.vue";
 import type { AgentAttachment } from "@/components/agent/types";
 import http from "@/lib/http";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
+import { isRemakeProjectSpace } from "@/lib/workspaceProjects";
 import { useCreationMode, type CreationMode } from "@/lib/creationMode";
 import workspacePicker from "@/pages/home/workspacePicker.vue";
 import skillsCatalogPanel from "./skillsCatalogPanel.vue";
@@ -560,9 +561,9 @@ async function analyze() {
     const files = useWorkspaceFiles(target);
     const { entries } = await files.list("", controller.signal);
     controller.signal.throwIfAborted();
-    const onlyRemake = entries.length === 1 && entries[0]?.name === "remake" && entries[0]?.type === "directory";
-    if (entries.length && !onlyRemake) {
-      ElMessage.warning("请选择一个空文件夹作为新的爆款复刻项目空间，避免影响已有项目");
+    const onlyRemake = !entries.length || await isRemakeProjectSpace(files, entries, controller.signal);
+    if (!onlyRemake) {
+      ElMessage.warning("请选择一个空项目或新建项目作为新的爆款复刻项目空间，避免影响已有项目");
       return;
     }
     await ensureFolder(files, "remake");

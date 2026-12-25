@@ -118,16 +118,10 @@
         <el-form-item :label="translate('骨架模板')">
           <el-select v-model="createForm.template">
             <el-option value="blank" :label="translate('空白')" />
-            <el-option value="ecommerceLive" :label="translate('参考：电商带货')" />
-            <el-option value="vlogOral" :label="translate('参考：Vlog 口播')" />
-            <el-option value="tvcCommercial" :label="translate('参考：TVC 广告')" />
-            <el-option value="aiComicDrama" :label="translate('参考：AI 漫剧')" />
-            <el-option value="aiPetDrama" :label="translate('参考：萌宠短剧')" />
-            <el-option value="healingPictureBook" :label="translate('参考：治愈绘本')" />
-            <el-option value="knowledgeExplainer" :label="translate('参考：趣味科普')" />
-            <el-option value="seedanceDirector" :label="translate('参考：电影分镜导演')" />
-            <el-option value="viralRemake" :label="translate('参考：爆款复刻与纯代码视频导演')" />
+            <el-option v-for="skill in templateSkills" :key="skill.name" :value="templateValue(skill)" :label="templateLabel(skill)" />
           </el-select>
+          <p v-if="loaded && !templateSkills.length" class="fieldHint">{{ translate("当前没有已启用的技能可作为模板，将按空白模板创建。") }}</p>
+          <p v-else class="fieldHint">{{ translate("仅继承所选技能 SKILL.md 的正文内容，不继承名称、简介与元数据。") }}</p>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -180,7 +174,7 @@ import { IconBook2, IconCloudUpload, IconCode, IconDeviceFloppy, IconEye, IconFi
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { ElAlert, ElButton, ElDialog, ElForm, ElFormItem, ElInput, ElMessage, ElMessageBox, ElOption, ElSelect, ElSkeleton, ElSwitch, ElTag } from "element-plus";
-import type { AdminRequest, AdminSkillFileContent, AdminSkillFilesResponse, AdminSkillItem, AdminSkillListResponse, AdminSkillTemplate, CosStatus, CosStatusResponse } from "../types";
+import type { AdminRequest, AdminSkillFileContent, AdminSkillFilesResponse, AdminSkillItem, AdminSkillListResponse, CosStatus, CosStatusResponse } from "../types";
 import "element-plus/es/components/alert/style/css";
 import "element-plus/es/components/button/style/css";
 import "element-plus/es/components/dialog/style/css";
@@ -231,7 +225,7 @@ const overwritePattern = /版本|覆盖|降级|强制安装/;
 const createVisible = ref(false);
 const createSaving = ref(false);
 const createError = ref("");
-const createForm = ref({ name: "", displayName: "", description: "", template: "blank" as AdminSkillTemplate });
+const createForm = ref({ name: "", displayName: "", description: "", template: "blank" });
 
 const publishVisible = ref(false);
 const publishSaving = ref(false);
@@ -248,6 +242,14 @@ const filteredSkills = computed(() => {
   if (!keyword) return skills.value;
   return skills.value.filter(item => [item.name, item.displayName, item.description].some(value => value?.toLowerCase().includes(keyword)));
 });
+const templateSkills = computed(() => skills.value.filter(item => item.enabled));
+function templateValue(skill: AdminSkillItem) {
+  return skill.name === "blank" ? "skill:blank" : skill.name;
+}
+function templateLabel(skill: AdminSkillItem) {
+  const label = skill.displayName || skill.name;
+  return label === skill.name ? label : `${label}（${skill.name}）`;
+}
 const orderedFiles = computed(() => [...files.value].sort((left, right) => {
   if (left === mainPath.value) return -1;
   if (right === mainPath.value) return 1;

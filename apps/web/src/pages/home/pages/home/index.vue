@@ -6,7 +6,7 @@
       <button class="welcomeClose" type="button" aria-label="关闭提示" title="关闭提示" @click="dismissWelcome"><icon-x :size="14" aria-hidden="true" /></button>
     </div>
     <section class="creationPanel" aria-label="创建项目">
-      <expertSwitcher v-if="experts.length" v-model="selectedExpertId" class="expertSwitcherHeader" :experts="experts" :skillLabels="skillLabels" :disabled="disabled" @pickPrompt="applyExpertSelection">
+      <expertSwitcher v-if="experts.length" v-model="selectedExpertId" class="expertSwitcherHeader" :experts="experts" :skillLabels="skillLabels" :disabled="disabled || voiceActive" @pickPrompt="applyExpertSelection">
         <template #heading>
           <div class="brand">
             <el-image class="brandLogo" :src="logoUrl" fit="contain" alt="hjtv" />
@@ -30,6 +30,7 @@
         <h1>今天要做点什么？</h1>
       </div>
       <div class="promptArea">
+        <expertCommands v-if="command" ref="commandMenu" :editor="promptInput?.textarea" :experts="experts" :skillLabels="skillLabels" :query="command.query" :selectedId="selectedExpertId" @select="finishCommand" @dismiss="command = undefined" />
         <el-card class="promptCard" :class="{ draggingAttachments }" shadow="never" @dragenter.capture="dragEnterAttachments" @dragover.capture="dragOverAttachments" @dragleave.capture="dragLeaveAttachments" @drop.capture="dropAttachments">
           <div v-if="draggingAttachments" class="attachmentDropOverlay" role="status" aria-live="polite">
             <icon-paperclip :size="20" aria-hidden="true" />
@@ -37,8 +38,15 @@
             <span>图片、视频、文档或代码文件</span>
           </div>
           <input ref="attachmentInput" type="file" :accept="attachmentAccept" multiple hidden :disabled="disabled" @change="selectAttachments" />
-          <attachmentList v-if="promptAttachments.length" class="promptAttachments" :attachments="promptAttachments" removable restorable :disabled="disabled" @remove="promptAttachments.splice($event, 1)" @restore="restoreAttachment" />
-          <el-input ref="promptInput" v-model="prompt" type="textarea" :autosize="{ minRows: 4, maxRows: 9 }" resize="none" :disabled="disabled" :placeholder="effectivePlaceholder" aria-label="创作描述" aria-keyshortcuts="Enter" @keydown.enter="handlePromptEnter" @paste.capture="pasteAttachments" />
+          <attachmentList v-if="promptAttachments.length" class="promptAttachments" :attachments="promptAttachments" removable restorable :disabled="disabled || voiceActive" @remove="promptAttachments.splice($event, 1)" @restore="restoreAttachment" />
+          <el-input ref="promptInput" v-model="displayPrompt" type="textarea" :autosize="{ minRows: 4, maxRows: 9 }" resize="none" :disabled="disabled" :readonly="voiceActive" :placeholder="voiceActive ? '' : effectivePlaceholder"
+            aria-label="创作描述" aria-keyshortcuts="Enter @ /" aria-autocomplete="list" :aria-controls="commandMenu?.listId" :aria-activedescendant="commandMenu?.activeId"
+            @beforeinput.capture="handlePromptShortcut" @keydown="handlePromptKeydown" @paste.capture="pasteAttachments" />
+          <div v-if="voiceActive" class="voiceFeedback">
+            <span role="status">{{ voiceState === 'starting' ? translate('正在启动语音识别…') : voiceState === 'stopping' ? translate('正在识别…') : translate('正在听，点击停止即可填入文字') }}</span>
+            <el-button text circle :icon="IconX" :aria-label="translate('取消语音输入')" :title="translate('取消语音输入')" @click="cancelVoiceInput()" />
+            <div v-if="voiceText" class="voiceTranscript">{{ voiceText }}</div>
+          </div>
           <div v-if="creationMode === 'manual'" class="creationSpecs" role="group" :aria-label="translate('创作规格')">
             <div class="specGroup" role="group" :aria-label="translate('画幅')">
               <span class="specLabel">{{ translate("画幅") }}</span>
@@ -60,10 +68,11 @@
                     <span>{{ translate(option.label) }}</span>
                   </button>
                 </div>
-                <workspacePicker ref="promptWorkspacePicker" v-model="workspaceDirectory" :disabled="disabled" />
+                <workspacePicker ref="promptWorkspacePicker" v-model="workspaceDirectory" mode="project" :disabled="disabled || voiceActive" @select="handleWorkspaceSelect" />
               </div>
               <div class="sendActions">
                 <modelPopover v-model="selectedModel" v-model:reasoningEffort="reasoningEffort" class="modelSelect" :disabled="disabled" />
+                <el-button class="voiceButton" text circle :type="voiceActive ? 'primary' : 'default'" :icon="voiceActive ? IconPlayerStopFilled : IconMicrophone" :disabled="disabled || !voiceSupported || voiceState === 'stopping'" :aria-pressed="voiceActive" :aria-label="voiceLabel" :title="voiceLabel" @mousedown.prevent @click="voiceActive ? stopVoiceInput() : startVoiceInput()" />
                 <el-button class="sendButton" type="primary" :icon="IconArrowUp" :loading="loading" :disabled="!canSubmit" :aria-label="translate('开始创作')" :title="workspaceDirectory ? translate('Enter 发送，Shift+Enter 换行') : translate('开始创作前需先选择工作目录')" @click="workspaceDirectory ? submit() : promptWorkspacePicker?.chooseDirectory()">
                   {{ translate("开始创作") }}
                 </el-button>
@@ -71,7 +80,7 @@
             </div>
           </template>
         </el-card>
-        <p v-if="!workspaceDirectory" class="workspaceHint" role="status">先选择一个空文件夹作为工作目录，画布和素材会保存在这里。</p>
+        <p v-if="!workspaceDirectory" class="workspaceHint" role="status">先选择一个项目或新建项目，画布和素材会保存在这里。</p>
       </div>
       <div v-if="starterPrompts.length" class="starterSection" role="group" :aria-label="translate('一键灵感开场')">
         <div class="starterHeader">
@@ -82,7 +91,7 @@
           </button>
         </div>
         <div class="starterGrid">
-          <button v-for="(starter, index) in starterPrompts" :key="`${index}-${starter}`" type="button" class="starterCard" :disabled="disabled" :title="starter" @click="applyStarterPrompt(starter)">
+          <button v-for="(starter, index) in starterPrompts" :key="`${index}-${starter}`" type="button" class="starterCard" :disabled="disabled || voiceActive" :title="starter" @click="applyStarterPrompt(starter)">
             <span class="starterText">{{ starter }}</span>
             <icon-arrow-up-right class="starterArrow" :size="14" aria-hidden="true" />
           </button>
@@ -120,7 +129,8 @@ import { getReadableFileMimeType, readableFileAccept } from "@toonflow/server/do
 import { getMediaMimeType } from "@toonflow/node-shared/mediaTypes";
 import type { ExplorePage, ExploreProject } from "@toonflow/server/channel";
 import type { PublicSkillExpert } from "@toonflow/multi-tenant-experts/config";
-import { IconAdjustments, IconArrowUp, IconArrowUpRight, IconBolt, IconPaperclip, IconRefresh, IconSparkles, IconX } from "@tabler/icons-vue";
+import { IconAdjustments, IconArrowUp, IconArrowUpRight, IconBolt, IconMicrophone, IconPaperclip, IconPlayerStopFilled, IconRefresh, IconSparkles, IconX } from "@tabler/icons-vue";
+import useVoiceInput from "@/components/agent/conversation/useVoiceInput";
 import modelPopover from "@/components/modelPopover.vue";
 import attachmentList from "@/components/agent/attachmentList.vue";
 import { createPastedTextFile, readTextAttachment } from "@/components/agent/textAttachments";
@@ -137,8 +147,9 @@ import projectLaunchCard from "../projects/projectLaunchCard.vue";
 import exploreCard from "../explore/exploreCard.vue";
 import exploreDetail from "../explore/exploreDetail.vue";
 import expertSwitcher from "./expertSwitcher.vue";
+import expertCommands from "./expertCommands.vue";
 
-const props = defineProps<{ disabled: boolean; loading: boolean }>();
+const props = defineProps<{ active: boolean; disabled: boolean; loading: boolean }>();
 const emit = defineEmits<{
   // 新建项目卡片不传请求，由外壳选择文件夹新建或打开。
   create: [request?: { directory: string; prompt: string; attachments: AgentAttachment[]; model: string; reasoningEffort: string; expertId?: string; creationMode?: CreationMode }];
@@ -157,10 +168,54 @@ const selectedModel = ref("");
 const reasoningEffort = ref("");
 const prompt = ref("");
 const promptInput = ref<InputInstance>();
+const commandMenu = ref<InstanceType<typeof expertCommands>>();
+const command = ref<{ start: number; query: string }>();
+// 斜杠和筛选词仅在编辑时显示，不写入创作草稿或提交内容。
+const displayPrompt = computed({
+  get() {
+    if (!command.value) return prompt.value;
+    const { start, query } = command.value;
+    return prompt.value.slice(0, start) + "/" + query + prompt.value.slice(start);
+  },
+  set(value: string) {
+    if (command.value) {
+      const { start } = command.value;
+      const suffix = prompt.value.slice(start);
+      const query = value.slice(start + 1, value.length - suffix.length);
+      if (value.startsWith(prompt.value.slice(0, start) + "/") && value.endsWith(suffix) && !/[\s/]/.test(query)) {
+        command.value.query = query;
+        return;
+      }
+      command.value = undefined;
+    }
+    prompt.value = value;
+  },
+});
 const promptAttachments = ref<AgentAttachment[]>([]);
 const pendingPastes = ref(0);
+const { voiceSupported, voiceActive, voiceState, voiceText, startVoiceInput, stopVoiceInput, cancelVoiceInput } = useVoiceInput({
+  active: () => props.active && !selectedProjectId.value,
+  disabled: () => props.disabled || props.loading,
+  captureInsert() {
+    const input = promptInput.value?.textarea;
+    if (!input) return;
+    if (command.value) {
+      input.setSelectionRange(command.value.start, command.value.start);
+      command.value = undefined;
+    }
+    const { selectionStart, selectionEnd } = input;
+    return async text => {
+      prompt.value = prompt.value.slice(0, selectionStart) + text + prompt.value.slice(selectionEnd);
+      await nextTick();
+      input.focus();
+      const cursor = selectionStart + text.length;
+      input.setSelectionRange(cursor, cursor);
+    };
+  },
+});
+const voiceLabel = computed(() => !voiceSupported ? translate("当前浏览器不支持原生语音识别") : voiceActive.value ? translate("停止语音输入并填入文字") : translate("语音输入"));
 // 未选工作目录时按钮只负责打开目录选择；选定目录后必须有文字或附件才能真正发送。
-const canSubmit = computed(() => !props.disabled && !props.loading && pendingPastes.value === 0
+const canSubmit = computed(() => !props.disabled && !props.loading && !voiceActive.value && pendingPastes.value === 0
   && (!workspaceDirectory.value || prompt.value.trim().length > 0 || promptAttachments.value.length > 0));
 const attachmentInput = ref<HTMLInputElement>();
 const attachmentAccept = `image/*,video/*,${readableFileAccept}`;
@@ -188,7 +243,10 @@ let lastExpertLoadedAt = 0;
 let loadingExperts = false;
 const currentExpert = computed(() => experts.value.find(item => item.id === selectedExpertId.value));
 const expertPlaceholder = computed(() => currentExpert.value?.placeholder.trim() ?? "");
-const effectivePlaceholder = computed(() => expertPlaceholder.value || promptPlaceholder.value);
+const effectivePlaceholder = computed(() => {
+  const shortcuts = experts.value.length ? translate("@ 添加附件，/ 切换专家") : translate("@ 添加附件");
+  return `${expertPlaceholder.value || promptPlaceholder.value}  ${shortcuts}`;
+});
 const allStarterPrompts = computed(() => (currentExpert.value?.starterPrompts ?? []).filter(Boolean));
 const hasMoreStarters = computed(() => allStarterPrompts.value.length > 3);
 const starterOffset = ref(0);
@@ -295,8 +353,10 @@ onUnmounted(() => {
   window.removeEventListener("drop", clearAttachmentDrag, true);
   window.removeEventListener("blur", clearAttachmentDrag);
 });
-watch(() => props.disabled, disabled => {
-  if (disabled) clearAttachmentDrag();
+watch(() => props.disabled || !props.active, inactive => {
+  if (!inactive) return;
+  command.value = undefined;
+  clearAttachmentDrag();
 }, { flush: "sync" });
 // 切换专家后回到第一组灵感词。
 watch(selectedExpertId, () => { starterOffset.value = 0; });
@@ -357,11 +417,62 @@ function submit() {
   emit("create", { directory: workspaceDirectory.value, prompt: outgoingPrompt, attachments: [...promptAttachments.value], model: selectedModel.value, reasoningEffort: reasoningEffort.value, expertId: selectedExpertId.value || undefined, creationMode: creationMode.value });
 }
 
-function handlePromptEnter(event: Event | KeyboardEvent) {
+// 选择或新建项目后直接打开对应项目；已有输入则携带提示词与附件提交，避免停留在首页后按钮被禁用或丢失输入。
+function handleWorkspaceSelect(selection: { directory: string; name: string }) {
+  if (props.disabled || props.loading || voiceActive.value || !selection.directory) return;
+  if (prompt.value.trim() || promptAttachments.value.length) {
+    emit("create", {
+      directory: selection.directory,
+      prompt: `${composeSpec()}${prompt.value}`,
+      attachments: [...promptAttachments.value],
+      model: selectedModel.value,
+      reasoningEffort: reasoningEffort.value,
+      expertId: selectedExpertId.value || undefined,
+      creationMode: creationMode.value,
+    });
+  } else {
+    emit("open", { directory: selection.directory, name: selection.name, lastOpenedAt: Date.now() });
+  }
+  workspaceDirectory.value = "";
+}
+
+function handlePromptShortcut(event: InputEvent) {
+  if (props.disabled || props.loading || voiceActive.value || command.value || event.isComposing || !event.cancelable || event.inputType !== "insertText") return;
+  const input = promptInput.value?.textarea;
+  if (!input || !event.data || !/^[@＠/／、]$/.test(event.data)) return;
+  // 中文输入法可能将斜杠输出为顿号，只在开头或空白后响应，保留正文中的列举标点。
+  const previous = input.value.charAt(input.selectionStart - 1);
+  if (previous && !/\s/.test(previous) && (event.data === "、" || !/[\p{Script=Han}，。！？：；]/u.test(previous))) return;
+  if (event.data === "@" || event.data === "＠") {
+    event.preventDefault();
+    attachmentInput.value?.click();
+  } else if (experts.value.length) {
+    event.preventDefault();
+    const start = input.selectionStart;
+    command.value = { start, query: "" };
+    void nextTick(() => input.setSelectionRange(start + 1, start + 1));
+  }
+}
+
+async function finishCommand(expertId?: string) {
+  if (!command.value) return;
+  const { start } = command.value;
+  command.value = undefined;
+  if (expertId) selectedExpertId.value = expertId;
+  await nextTick();
+  promptInput.value?.focus();
+  promptInput.value?.textarea?.setSelectionRange(start, start);
+}
+
+function handlePromptKeydown(event: Event | KeyboardEvent) {
   if (!(event instanceof KeyboardEvent)) return;
   // 中文输入法选词时 Enter 会携带 isComposing / 229，不能当成发送。
-  if (event.shiftKey || event.isComposing || event.keyCode === 229) return;
-  if (props.disabled || props.loading) return;
+  if (event.isComposing || event.keyCode === 229 || props.disabled || props.loading || voiceActive.value) return;
+  if (command.value) {
+    commandMenu.value?.handleKeydown(event);
+    return;
+  }
+  if (event.key !== "Enter" || event.shiftKey) return;
   if (!workspaceDirectory.value) {
     event.preventDefault();
     promptWorkspacePicker.value?.chooseDirectory();
@@ -395,7 +506,7 @@ async function applyExpertSelection(expertId: string, promptText?: string) {
 }
 
 async function pasteAttachments(event: ClipboardEvent) {
-  if (props.disabled) return;
+  if (props.disabled || voiceActive.value) return;
   pendingPastes.value++;
   try {
     const pending = getClipboardFiles(event, createPastedTextFile);
@@ -489,7 +600,7 @@ async function restoreAttachment(index: number) {
   try {
     const text = await readTextAttachment(attachment);
     const currentIndex = promptAttachments.value.indexOf(attachment);
-    if (currentIndex < 0 || props.disabled) return;
+    if (currentIndex < 0 || props.disabled || voiceActive.value) return;
     prompt.value += `${prompt.value ? "\n" : ""}${text}`;
     promptAttachments.value.splice(currentIndex, 1);
     await nextTick();
@@ -643,6 +754,21 @@ defineExpose({ applyExpertSelection });
           background: transparent;
           font-size: 15px;
           line-height: 1.85;
+        }
+
+        .voiceFeedback {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 4px 8px;
+          color: var(--el-color-primary);
+          font-size: 13px;
+
+          .voiceTranscript {
+            width: 100%;
+            color: var(--el-text-color-regular);
+            overflow-wrap: anywhere;
+          }
         }
 
         .creationSpecs {
@@ -828,6 +954,19 @@ defineExpose({ applyExpertSelection });
                 height: 34px;
                 padding: 0 12px;
                 border-radius: 999px;
+              }
+            }
+
+            .voiceButton {
+              flex-shrink: 0;
+              width: 36px;
+              height: 36px;
+              background: var(--el-fill-color-light);
+              font-size: 18px;
+
+              &[aria-pressed="true"], &:hover:not(:disabled) {
+                background: var(--el-color-primary-light-9);
+                color: var(--el-color-primary);
               }
             }
 

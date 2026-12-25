@@ -2,14 +2,16 @@ import { computed, onScopeDispose, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { translate } from "@toonflow/i18n/vue";
 import { createBrowserAsr, isBrowserAsrSupported, type BrowserAsrState } from "@toonflow/asr";
-import type xSender from "x-sender";
+
+type InsertVoiceText = (text: string) => void | Promise<void>;
 
 export default function useVoiceInput(options: {
-  getSender: () => xSender | undefined;
+  captureInsert: () => InsertVoiceText | undefined;
   active: () => boolean;
   disabled: () => boolean;
-  locked: () => boolean;
-  onStart: () => void;
+  locked?: () => boolean;
+  onStart?: () => void;
+  showMeter?: boolean;
 }) {
   const voiceSupported = isBrowserAsrSupported();
   const voiceState = ref<BrowserAsrState>("idle");
@@ -89,7 +91,7 @@ export default function useVoiceInput(options: {
   }
 
   function armVoiceInput(event: PointerEvent) {
-    if (event.button !== 0 || !event.isPrimary || options.locked() || !options.active() || options.getSender()?.chatEditor.isComposition ||
+    if (event.button !== 0 || !event.isPrimary || options.locked?.() || options.disabled() || !options.active() ||
       (event.target instanceof Element && event.target.closest("[data-agent-mention]"))) return;
     clearVoicePress();
     voicePress = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, timer: window.setTimeout(startVoiceInput, 450) };
@@ -133,31 +135,21 @@ export default function useVoiceInput(options: {
   }
 
   function startVoiceInput() {
-    const instance = options.getSender();
-    if (!instance || options.locked() || !options.active() || instance.chatEditor.isComposition) return;
+    if (voiceActive.value || options.locked?.() || options.disabled() || !options.active()) return;
     if (!voiceSupported) {
       clearVoicePress();
       ElMessage.warning("当前浏览器或 WebView 不支持原生语音识别，无法使用语音输入，请改用文字输入。");
       return;
     }
     try {
-      let position = { ...instance.getCurrentNode() };
-      const selection = window.getSelection();
-      if (selection?.focusNode && instance.chatElement.richText.contains(selection.focusNode)) {
-        for (const line of instance.chatEditor.NODES) for (const tag of line.children) {
-          if ((tag.type !== "Write" && tag.type !== "Input") || !tag.$el.contains(selection.focusNode)) continue;
-          const range = document.createRange();
-          range.selectNodeContents(tag.$el);
-          range.setEnd(selection.focusNode, selection.focusOffset);
-          position = { node: selection.focusNode, instance: tag, offset: range.toString().length };
-        }
-      }
+      const insert = options.captureInsert();
+      if (!insert) return;
       const asr = createBrowserAsr({
         lang: "zh-CN",
         continuous: true,
         onStateChange(state) {
           if (voiceAsr !== asr || state === "destroyed") return;
-          if (state === "idle") void finishVoiceInput(asr, instance, position);
+          if (state === "idle") void finishVoiceInput(asr, insert);
           else voiceState.value = state;
         },
         onResult({ text, finalText }) {
@@ -172,7 +164,7 @@ export default function useVoiceInput(options: {
             "not-allowed": translate("麦克风权限未获允许，请在浏览器或系统设置中开启"),
             "service-not-allowed": translate("当前浏览器或 WebView 未允许使用语音识别服务，暂时无法进行语音输入。"),
             "audio-capture": translate("无法使用麦克风，请检查设备连接和占用情况"),
-            "no-speech": translate("未检测到语音，请长按后说话"),
+            "no-speech": translate("未检测到语音，请重试"),
             "network": translate("浏览器内置语音服务连接失败（network），请检查网络是否能访问该服务。"),
             "language-not-supported": translate("当前语音识别服务不支持中文"),
           };
@@ -183,27 +175,23 @@ export default function useVoiceInput(options: {
       voiceAsr = asr;
       voiceText.value = "";
       voiceFinalText = "";
-      options.onStart();
+      options.onStart?.();
       asr.start();
-      void startVoiceMeter(asr);
+      if (options.showMeter) void startVoiceMeter(asr);
     } catch (error) {
       cancelVoiceInput();
       ElMessage.warning(error instanceof Error ? error.message : "无法启动语音识别");
     }
   }
 
-  async function finishVoiceInput(asr: ReturnType<typeof createBrowserAsr>, instance: xSender, position: ReturnType<xSender["getCurrentNode"]>) {
+  async function finishVoiceInput(asr: ReturnType<typeof createBrowserAsr>, insert: InsertVoiceText) {
     const text = voiceFinalText;
     stopVoiceMeter();
     clearVoicePress();
     voiceState.value = "stopping";
     try {
       asr.destroy();
-      if (!text || options.getSender() !== instance || !options.active() || options.disabled()) return;
-      instance.enable();
-      if (instance.chatElement.richText.contains(position.instance.$el)) position.instance.focus(Math.min(position.offset, position.instance.$el.textContent?.length ?? 0));
-      else instance.focus("last");
-      await instance.setText(text);
+      if (text && options.active() && !options.disabled()) await insert(text);
     } catch (error) {
       ElMessage.error(error instanceof Error ? error.message : "语音文字回填失败，未能将识别结果填入输入框。");
     } finally {

@@ -56,18 +56,8 @@ export async function renameWorkspaceFile(source: string, target: string) {
   }
 }
 
-async function hasCanvasFile(path: string, excludedPath?: string): Promise<boolean> {
-  if (excludedPath && isWithin(excludedPath, path)) return false;
-  const info = await lstat(path).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return null; throw error; });
-  if (!info) return false;
-  if (info.isDirectory()) {
-    for (const entry of await readdir(path, { withFileTypes: true })) {
-      if (entry.isDirectory() && ["assets", ".agent"].includes(entry.name.toLowerCase())) continue;
-      if ((entry.isFile() || entry.isDirectory()) && await hasCanvasFile(resolve(path, entry.name), excludedPath)) return true;
-    }
-    return false;
-  }
-  if (!info.isFile() || !/\.json$/i.test(path)) return false;
+export async function isCanvasFile(path: string) {
+  if (!/\.json$/i.test(path)) return false;
   const file = await open(path, "r");
   try {
     const buffer = Buffer.alloc(4096);
@@ -81,6 +71,21 @@ async function hasCanvasFile(path: string, excludedPath?: string): Promise<boole
     if (error instanceof SyntaxError) return false;
     throw error;
   } finally { await file.close(); }
+}
+
+async function hasCanvasFile(path: string, excludedPath?: string): Promise<boolean> {
+  if (excludedPath && isWithin(excludedPath, path)) return false;
+  const info = await lstat(path).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return null; throw error; });
+  if (!info) return false;
+  if (info.isDirectory()) {
+    for (const entry of await readdir(path, { withFileTypes: true })) {
+      if (entry.isDirectory() && ["assets", ".agent"].includes(entry.name.toLowerCase())) continue;
+      if ((entry.isFile() || entry.isDirectory()) && await hasCanvasFile(resolve(path, entry.name), excludedPath)) return true;
+    }
+    return false;
+  }
+  if (!info.isFile()) return false;
+  return isCanvasFile(path);
 }
 
 const deletingCanvases = new Set<string>();

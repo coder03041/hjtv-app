@@ -92,7 +92,8 @@ export function buildDefaultMediaModel(item: {
   if (item.type === "video") {
     return {
       mode: ["singleImage", "startEndRequired", "endFrameOptional", "startFrameOptional", "text"],
-      durationResolutionMap: [{ duration: [5, 10, 15], resolution: ["480P", "720P", "1080P"] }],
+      // ACT: 新建自定义视频模型未声明能力时保守只给 480P/720P，避免向不支持 1080P 的 r2v 模型下发超限分辨率。
+      durationResolutionMap: [{ duration: [5, 10, 15], resolution: ["480P", "720P"] }],
       audio: "optional" as const,
       ...info,
       id,

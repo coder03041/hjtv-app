@@ -32,7 +32,7 @@ import uploadPluginDialog from "@/components/settings/panels/pluginMarket/upload
 import { providePluginUpload } from "@/components/settings/panels/pluginMarket/marketUpload";
 import { createCanvasMention, mentionNodeOutputs, queryMentionNodes, type MentionCanvasSource } from "@toonflow/server/agent/mentionSources";
 import type { NodeDocumentState } from "@toonflow/nodes-scaffold/nodeDocument";
-import { copyCanvasFiles, findRemainingCanvas, readCanvasFiles, type DocumentNode, type DocumentNodeOptions } from "./canvasFiles";
+import { copyCanvasFiles, findRemainingCanvas, readCanvasFiles, saveCanvasSelection, type DocumentNode, type DocumentNodeOptions } from "./canvasFiles";
 
 const props = withDefaults(defineProps<{ active?: boolean; settingsVisible?: boolean }>(), { active: true, settingsVisible: false });
 const selectedTool = defineModel<"move" | "hand" | "select">("selectedTool", { default: "move" });
@@ -53,6 +53,7 @@ const canvasReady = computed(() => activeInstance.value?.canvasReady ?? false);
 const canvasListReady = computed(() => activeInstance.value?.canvasListReady ?? false);
 const lifetime = new AbortController();
 const workspaceStore = useWorkspaceStore();
+const activeCanvasId = computed(() => activeInstance.value?.canvasId ?? "");
 const pendingUpload = providePluginUpload();
 const canvases = shallowRef<{ id: string; name: string }[]>([]);
 let fileActionBusy = false;
@@ -277,6 +278,7 @@ async function performFileAction(directory: string, action: "copy" | "rename" | 
     if (target === path) return;
   }
   if (target) target = relativePath(target);
+  const previousActiveCanvasId = activeCanvasId.value;
   fileActionBusy = true;
   try {
     if (nodeId) {
@@ -349,6 +351,11 @@ async function performFileAction(directory: string, action: "copy" | "rename" | 
         await nextTick();
       }
     });
+    if (["rename", "move", "delete"].includes(action) && previousActiveCanvasId && containsPath(path, previousActiveCanvasId)) {
+      await nextTick();
+      const nextActive = activeCanvasId.value;
+      if (nextActive) saveCanvasSelection(directory, nextActive);
+    }
   } finally { fileActionBusy = false; }
 }
 
